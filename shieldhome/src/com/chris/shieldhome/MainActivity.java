@@ -158,18 +158,19 @@ public class MainActivity extends Activity {
     /** v126: the vertical hourly list shows 4 hours. */
     static final int HOURLY_SHOWN=4;
     void showHourly(){
-        StringBuilder b=new StringBuilder();
+        int shown=0;
         if (launcher.hourlyOn() && launcher.weatherOn()){
-            SimpleDateFormat hf=new SimpleDateFormat(launcher.clock24()?HOUR_24:HOUR_12, Locale.US); long now=System.currentTimeMillis(); int count=0;
+            SimpleDateFormat hf=new SimpleDateFormat(launcher.clock24()?HOUR_24:HOUR_12, Locale.US); long now=System.currentTimeMillis();
             for (String e: prefs().getString(NetData.WX_HOURLY,"").split(";")){
                 String[] f=e.split(":"); if (f.length<4) continue;
                 long t=Long.parseLong(f[0]); if (t<=now) continue;
-                if (count++>=HOURLY_SHOWN) break;
-                if (b.length()>0) b.append('\n');
-                b.append(hf.format(new Date(t))).append(' ').append(wxIcon(Integer.parseInt(f[2]), "1".equals(f[3]))).append(' ').append(launcher.temp(Integer.parseInt(f[1])));
+                if (shown>=HOURLY_SHOWN) break;
+                TextView[] row=hourlyRows[shown++];
+                row[0].setText(hf.format(new Date(t))); row[1].setText(wxIcon(Integer.parseInt(f[2]), "1".equals(f[3]))); row[2].setText(launcher.temp(Integer.parseInt(f[1])));
             }
         }
-        hourlyRow.setText(b); hourlyRow.setVisibility(b.length()>0?View.VISIBLE:View.GONE);
+        for(int i=0;i<HOURLY_SHOWN;i++) ((View)hourlyRows[i][0].getParent()).setVisibility(i<shown?View.VISIBLE:View.GONE);
+        hourlyList.setVisibility(shown>0?View.VISIBLE:View.GONE);
     }
     /** v104: Launcher settings closed or changed: re-apply the status pill, the tab bar and (v120, hidden apps) the app grid. */
     void applyLauncher(){ grid.buildHomeGrid(); if(homeGrid!=null) invalidateTree(homeGrid); if(folders.appGrid!=null) invalidateTree(folders.appGrid); layout.applyStatus(); showTime(); showWeather(); applyTabs(); refreshCards(); if (theme.load(prefs())) applyTheme(); }
@@ -413,7 +414,7 @@ public class MainActivity extends Activity {
     // ---------- v6: quick settings, featured toggle, dimmer, weather ----------
     PillView searchV, speakV, typeV; LinearLayout searchSplit; EditText searchField; TextView heroLabel;
     SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher; final Theme theme=new Theme();
-    PillView gear, topSettings, dimBar, heroBtn, statusPill; TextView hourlyRow; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim, settingsReturnView; HeroDots heroDots;
+    PillView gear, topSettings, dimBar, heroBtn, statusPill; TextView[][] hourlyRows; LinearLayout hourlyList; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim, settingsReturnView; HeroDots heroDots;
     float dimFill;
     int dimPct(){ return searchDim.dimPct(); }
     void setDimPct(int pct){ searchDim.setDimPct(pct); }

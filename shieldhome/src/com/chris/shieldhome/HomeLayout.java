@@ -12,8 +12,9 @@ class HomeLayout {
     static final float[] STATUS_H={28,34}, STATUS_TEXT={PillView.LABEL_SIZE,15};
     static final float STATUS_MIN_W=88, STATUS_TOP=17, STATUS_RIGHT=46;
     /** v118: hourly forecast row under the status pill: gap below the pill, text size per Clock size, quiet colour; right-aligned with the pill text. */
-    static final float HOURLY_GAP=5, HOURLY_LINE_GAP=1;
+    static final float HOURLY_GAP=5, HOURLY_ROW_GAP=4;
     static final float[] HOURLY_TEXT={9.5f,11};
+    static final float HOURLY_HOUR_W=31, HOURLY_ICON_W=17, HOURLY_TEMP_W=34;
     static final int HOURLY_COLOR=Color.argb(190,232,232,240);
     /** v117: theme tint layered over the plain background (R.drawable.bg), behind all content; transparent for Signature. */
     final ColorDrawable bgTint=new ColorDrawable(Color.TRANSPARENT);
@@ -25,9 +26,8 @@ class HomeLayout {
         int s=a.launcher.clockSize();
         a.statusPill.plain=a.launcher.statusPlain(); a.statusPill.labelSize=STATUS_TEXT[s];
         ViewGroup.LayoutParams lp=a.statusPill.getLayoutParams(); lp.height=a.p(STATUS_H[s]); a.statusPill.setLayoutParams(lp); a.statusPill.invalidate();
-        a.ts(a.hourlyRow, HOURLY_TEXT[s]);
-        a.hourlyRow.setLineSpacing(a.p(HOURLY_LINE_GAP),1f);
-        LinearLayout.LayoutParams hl=(LinearLayout.LayoutParams)a.hourlyRow.getLayoutParams(); hl.rightMargin=a.p(STATUS_TEXT[s]); a.hourlyRow.setLayoutParams(hl);
+        for (int i=0;i<a.hourlyRows.length;i++) for (int j=0;j<a.hourlyRows[i].length;j++) a.ts(a.hourlyRows[i][j], HOURLY_TEXT[s]);
+        LinearLayout.LayoutParams hl=(LinearLayout.LayoutParams)a.hourlyList.getLayoutParams(); hl.rightMargin=a.p(STATUS_TEXT[s]); a.hourlyList.setLayoutParams(hl);
     }
     void place(View v, float x, float y, float w, float hh){ FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w<0?-2:a.p(w), hh<0?-2:a.p(hh)); lp.leftMargin=a.p(x); lp.topMargin=a.p(y); a.root.addView(v, lp); }
     void build() {
@@ -38,11 +38,21 @@ class HomeLayout {
         // v83: weather + time share one pill ("icon temp · time"), width wraps the label via setPill
         // v118: a right-aligned column holds the pill and the hourly row under it; a.clk (fades and slides with the top bar) is the column
         a.statusPill = new PillView(a, a, "", 4, false); a.statusPill.setFocusable(false); a.statusPill.setClickable(false);
-        a.hourlyRow = a.text("", HOURLY_TEXT[0], HOURLY_COLOR, "sans-serif"); a.hourlyRow.setGravity(Gravity.END); a.hourlyRow.setLineSpacing(a.p(HOURLY_LINE_GAP),1f); a.hourlyRow.setVisibility(View.GONE);
-        a.hourlyRow.setShadowLayer(a.p(PillView.TEXT_SHADOW_R), 0, a.p(PillView.TEXT_SHADOW_DY), PillView.TEXT_SHADOW);
+        a.hourlyRows = new TextView[MainActivity.HOURLY_SHOWN][3];
+        LinearLayout hourly = new LinearLayout(a); hourly.setOrientation(LinearLayout.VERTICAL); hourly.setGravity(Gravity.END); hourly.setVisibility(View.GONE);
+        for (int i=0;i<a.hourlyRows.length;i++) {
+            LinearLayout row=new LinearLayout(a); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
+            float[] widths={HOURLY_HOUR_W,HOURLY_ICON_W,HOURLY_TEMP_W}; int[] gravities={Gravity.END|Gravity.CENTER_VERTICAL,Gravity.CENTER,Gravity.END|Gravity.CENTER_VERTICAL};
+            for(int j=0;j<3;j++) {
+                TextView cell=a.text("", HOURLY_TEXT[0], HOURLY_COLOR, "sans-serif"); cell.setGravity(gravities[j]);
+                cell.setShadowLayer(a.p(PillView.TEXT_SHADOW_R),0,a.p(PillView.TEXT_SHADOW_DY),PillView.TEXT_SHADOW);
+                a.hourlyRows[i][j]=cell; row.addView(cell,new LinearLayout.LayoutParams(a.p(widths[j]),-2));
+            }
+            LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-2,-2); if(i>0) rowLp.topMargin=a.p(HOURLY_ROW_GAP); hourly.addView(row,rowLp);
+        }
         LinearLayout status = new LinearLayout(a); status.setOrientation(LinearLayout.VERTICAL); status.setGravity(Gravity.END); status.setClipChildren(false);
         status.addView(a.statusPill, new LinearLayout.LayoutParams(a.p(STATUS_MIN_W), a.p(STATUS_H[0])));
-        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2); hl.topMargin = a.p(HOURLY_GAP); status.addView(a.hourlyRow, hl);
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2); hl.topMargin = a.p(HOURLY_GAP); hl.rightMargin=a.p(STATUS_TEXT[0]); status.addView(hourly, hl); a.hourlyList=hourly;
         a.clk = status;
         a.root.addView(a.clk, a.lp(-2, -2, Gravity.TOP|Gravity.END, 0, a.p(STATUS_TOP), a.p(STATUS_RIGHT), 0));
         applyStatus();

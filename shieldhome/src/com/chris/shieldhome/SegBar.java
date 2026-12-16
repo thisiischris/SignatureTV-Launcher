@@ -33,12 +33,12 @@ class SegBar extends LinearLayout {
             sel=v;
             if(v!=play){ int index=tabOf(v)-1; String src=activity.launcher.refreshPillSrc(index);
                 if(!LauncherSettings.SRC_LIVE.equals(src)){ if(!src.equals(activity.cards.focusApp)){activity.cards.focusApp=src;activity.refreshCards();activity.resetCardRow();} }
-                else {activity.cards.focusApp=null;pick(LIVE_TAB);}
-            }else{activity.cards.focusApp=null;pick(PLAY_TAB);}
+                else pick(LIVE_TAB);
+            }else pick(PLAY_TAB);
             lift(true); slide(hw>0); color();
         }else post(()->{ if(!hasFocus()){ lift(false); slide(true); color(); } });
     }
-    void pick(int tab){ boolean changed=tab>=0&&tab!=activity.tab; if(changed){activity.tab=tab;activity.refreshCards();activity.resetCardRow();} slide(hw>0);color(); }
+    void pick(int tab){ boolean changed=tab>=0&&(tab!=activity.tab||activity.cards.focusApp!=null); if(tab>=0)activity.tab=tab;activity.cards.focusApp=null;if(changed){activity.refreshCards();activity.resetCardRow();} slide(hw>0);color(); }
     View tabSeg(){ if(activity.tab==PLAY_TAB&&play.getVisibility()==VISIBLE)return play; for(TextView t:pills)if(t.getVisibility()==VISIBLE)return t; return play; }
     View hi(){ if(sel!=null&&sel.getVisibility()==VISIBLE)return sel; return tabSeg(); }
     void color(){ int dark=Color.rgb(22,22,30),light=Color.rgb(232,232,240);View highlighted=hi();for(int i=0;i<getChildCount();i++)((TextView)getChildAt(i)).setTextColor(getChildAt(i)==highlighted?dark:light); }
