@@ -9,7 +9,7 @@ import android.widget.*;
 class GlowFrame extends FrameLayout {
         /** v87: colour halo on focus, tinted from the tile's own content: peak alpha, sample size for the colour read, vertical nudge (units). */
         static final int HALO_ALPHA=105, SAMPLE_W=32, SAMPLE_H=18; static final float HALO_DY=3f;
-        static final float APP_RIM_STROKE=LauncherSettings.HIGHLIGHT_STROKE, APP_RIM_INSET=0.75f;
+        static final float APP_RIM_STROKE=LauncherSettings.HIGHLIGHT_STROKE, APP_RIM_GAP=LauncherSettings.HIGHLIGHT_GAP, APP_RIM_HALO=1.5f; static final int APP_RIM_HALO_COLOR=Color.argb(90,0,0,0);
         final MainActivity activity; FrameLayout inner; float radius; boolean appTile; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG), rim=new Paint(Paint.ANTI_ALIAS_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
         Bitmap sample; Canvas sampleC;
         GlowFrame(MainActivity activity, Context c, FrameLayout in, float r){ super(c); this.activity=activity; inner=in; radius=r; setClipChildren(false); setClipToPadding(false); setClipToOutline(false); setWillNotDraw(false); setLayerType(View.LAYER_TYPE_NONE, null); forceHasOverlappingRendering(false);
@@ -40,9 +40,13 @@ class GlowFrame extends FrameLayout {
             }
             super.draw(c);
             if(appTile && isFocused() && activity.prefs().getBoolean(LauncherSettings.PREF_ICON_HIGHLIGHT,false)){
-                rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(activity.p(APP_RIM_STROKE)); rim.setColor(LauncherSettings.HIGHLIGHT_COLOR);
-                float inset=activity.p(APP_RIM_INSET);
-                c.drawRoundRect(inset,inset,getWidth()-inset,getHeight()-inset,radius,radius,rim);
+                // Outline sits just outside the tile edge, concentric with its corners; parents don't clip, so it stays whole.
+                float stroke=activity.p(APP_RIM_STROKE), out=activity.p(APP_RIM_GAP)+stroke/2f, halo=activity.p(APP_RIM_HALO);
+                rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(halo); rim.setColor(APP_RIM_HALO_COLOR);
+                float ho=out+stroke/2f+halo/2f;
+                c.drawRoundRect(-ho,-ho,getWidth()+ho,getHeight()+ho,radius+ho,radius+ho,rim);
+                rim.setStrokeWidth(stroke); rim.setColor(LauncherSettings.HIGHLIGHT_COLOR);
+                c.drawRoundRect(-out,-out,getWidth()+out,getHeight()+out,radius+out,radius+out,rim);
             }
         }
     }

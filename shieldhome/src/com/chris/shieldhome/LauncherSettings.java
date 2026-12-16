@@ -1,5 +1,6 @@
 package com.chris.shieldhome;
 
+import android.content.Context;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputFilter;
@@ -24,13 +25,13 @@ class LauncherSettings {
     static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
     static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
     static final float W=300f, TITLE=13f, TITLE_H=34f;
-    static final float HEADER_H=66f, HEADER_PAD=18f, HEADER_ICON=30f, HEADER_GAP=11f, HEADER_TITLE=18f;
-    static final float SECTION_H=22f, SECTION_GAP=7f, HIGHLIGHT_STROKE=1f;
+    static final float HEADER_H=76f, HEADER_PAD=22f, HEADER_ICON=32f, HEADER_GAP=13f, HEADER_TITLE=18f, HEADER_SUBTITLE=9.5f;
+    static final float SECTION_H=22f, SECTION_GAP=7f, HIGHLIGHT_STROKE=3.5f, HIGHLIGHT_GAP=1.25f;
     static final long SLIDE_MS=240;
     static final android.view.animation.Interpolator SLIDE_EASE=new android.view.animation.PathInterpolator(0.2f,0f,0f,1f);
-    static final int HEADER_TITLE_COLOR=Color.rgb(245,245,250), HEADER_DIVIDER=Color.argb(45,255,255,255);
-    static final int FILL=Color.argb(232,36,34,47), HEADER_FILL=Color.argb(238,27,26,37);
-    static final int SECTION_COLOR=Color.argb(145,255,255,255), HIGHLIGHT_COLOR=Color.argb(75,180,205,255);
+    static final int HEADER_TITLE_COLOR=Color.rgb(245,245,250), HEADER_SUBTITLE_COLOR=Color.argb(165,225,225,238), HEADER_TOP=Color.argb(232,21,20,29), HEADER_BOTTOM=Color.argb(232,36,34,47);
+    static final int FILL=Color.argb(232,36,34,47), SUB_FILL=Color.argb(248,36,34,47);
+    static final int SECTION_COLOR=Color.argb(145,255,255,255), HIGHLIGHT_COLOR=Color.argb(224,250,252,255);
     /** Marks the current choice in the source picker. */
     static final String CHECK="✓";
     /** Data-source credit under the rows (MET Norway licence attribution); not focusable. */
@@ -67,48 +68,54 @@ class LauncherSettings {
 
     void build(){
         screen=new FrameLayout(a); screen.setBackgroundColor(Color.TRANSPARENT); screen.setVisibility(View.GONE);
-        LinearLayout panel=new LinearLayout(a); panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(a.p(SettingsController.PANEL_PAD), 0, a.p(SettingsController.PANEL_PAD), 0);
+        SettingsPanel panel=new SettingsPanel(a); panel.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable panelBg=new GradientDrawable(); panelBg.setColor(FILL);
         float radius=a.p(SettingsController.PANEL_R); panelBg.setCornerRadii(new float[]{0,0,radius,radius,radius,radius,0,0});
         panel.setBackground(panelBg);
         addHeader(panel);
+        // The header stays fixed while this complete sectioned list scrolls.
+        LinearLayout body=new LinearLayout(a); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(a.p(SettingsController.PANEL_PAD),0,a.p(SettingsController.PANEL_PAD),0);
+        addSection(body,"General");
         items.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
         items.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         items.add(new Flag("Show weather", PREF_WX, true, null, null));
         items.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
-        // Keep the brand header fixed while only the settings rows scroll.
-        LinearLayout rows=new LinearLayout(a); rows.setOrientation(LinearLayout.VERTICAL);
-        addRows(rows, items);
-        addSection(rows, "Wallpaper");
-        for (Item it: new Item[]{new MenuFlag("Featured", SettingsController.PREF_HERO), new MenuFlag("Wallpaper", SettingsController.PREF_WALL)}){ items.add(it); addRow(rows,it,false); }
-        for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); items.add(t); addRow(rows,t,false); for(Item sub:new Item[]{new Name(i),new App(i)}){items.add(sub);t.subs.add(sub);addRow(rows,sub,true);} }
-        addSection(rows,"System");
+        for(Item it:items)addRow(body,it,false);
+        addSection(body,"Pills");
+        for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); items.add(t); addRow(body,t,false); for(Item s:new Item[]{new Name(i),new App(i)}){items.add(s);t.subs.add(s);addRow(body,s,true);} }
+        addSection(body,"Wallpaper");
+        for (Item it: new Item[]{new MenuFlag("Featured", SettingsController.PREF_HERO), new MenuFlag("Wallpaper", SettingsController.PREF_WALL)}){ items.add(it); addRow(body,it,false); }
         Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
-        items.add(androidSettings); addRow(rows,androidSettings,false);
+        items.add(androidSettings); addRow(body,androidSettings,false); ((LinearLayout.LayoutParams)androidSettings.getLayoutParams()).topMargin=a.p(SECTION_H);
         syncSubs();
         TextView credit=a.text(CREDIT, CREDIT_TEXT, CREDIT_COLOR, "sans-serif"); credit.setGravity(Gravity.CENTER); credit.setFocusable(false);
-        rows.addView(credit, new LinearLayout.LayoutParams(-1, a.p(CREDIT_H)));
-        page=scroll(rows);
+        body.addView(credit, new LinearLayout.LayoutParams(-1, a.p(CREDIT_H)));
+        page=scroll(body);
         panel.addView(page, new LinearLayout.LayoutParams(-1, 0, 1f));
-        FrameLayout host=new FrameLayout(a); host.addView(panel, new FrameLayout.LayoutParams(-1,-1));
-        View edge=new View(a); edge.setBackgroundColor(HEADER_DIVIDER);
-        host.addView(edge, a.lp(a.p(1), -1, Gravity.RIGHT|Gravity.TOP, 0, 0, 0, 0));
-        screen.addView(host, sidePanel());
+        screen.addView(panel, sidePanel());
         a.root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
     }
     void addHeader(LinearLayout into){
         LinearLayout header=new LinearLayout(a); header.setGravity(Gravity.CENTER_VERTICAL); header.setOrientation(LinearLayout.HORIZONTAL);
         header.setPadding(a.p(HEADER_PAD), 0, a.p(HEADER_PAD), 0);
-        GradientDrawable band=new GradientDrawable(); band.setColor(HEADER_FILL); header.setBackground(band);
         ImageView icon=new ImageView(a); icon.setImageResource(R.drawable.ic_launcher); icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         header.addView(icon, new LinearLayout.LayoutParams(a.p(HEADER_ICON), a.p(HEADER_ICON)));
+        LinearLayout words=new LinearLayout(a); words.setOrientation(LinearLayout.VERTICAL); words.setGravity(Gravity.CENTER_VERTICAL);
         TextView title=a.text("Signature TV", HEADER_TITLE, HEADER_TITLE_COLOR, "sans-serif-medium");
-        LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-2, -2); titleLp.leftMargin=a.p(HEADER_GAP); header.addView(title,titleLp);
+        TextView subtitle=a.text("Launcher Settings", HEADER_SUBTITLE, HEADER_SUBTITLE_COLOR, "sans-serif");
+        words.addView(title,new LinearLayout.LayoutParams(-2,-2)); words.addView(subtitle,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-2, -2); titleLp.leftMargin=a.p(HEADER_GAP); header.addView(words,titleLp);
         into.addView(header,new LinearLayout.LayoutParams(-1,a.p(HEADER_H)));
-        View shade=new View(a); shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{Color.argb(55,0,0,0),Color.argb(24,0,0,0),Color.TRANSPARENT}));
-        into.addView(shade,new LinearLayout.LayoutParams(-1,a.p(5)));
-        View divider=new View(a); divider.setBackgroundColor(HEADER_DIVIDER); into.addView(divider,new LinearLayout.LayoutParams(-1,a.p(1)));
+    }
+    class SettingsPanel extends LinearLayout {
+        final Paint gradientPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        SettingsPanel(Context c){
+            super(c); setWillNotDraw(false); setPadding(0,0,0,0);
+            // Clip the whole panel (background, header gradient, children) to its rounded outline; outline clipping is anti-aliased.
+            setOutlineProvider(new android.view.ViewOutlineProvider(){ @Override public void getOutline(View v, Outline o){ float r=a.p(SettingsController.PANEL_R); o.setRoundRect(-(int)Math.ceil(r),0,v.getWidth()+(int)Math.ceil(r),v.getHeight(),r); } });
+            setClipToOutline(true);
+        }
+        @Override protected void onDraw(Canvas c){ super.onDraw(c); float h=a.p(HEADER_H); gradientPaint.setShader(new LinearGradient(0,0,0,h,HEADER_TOP,HEADER_BOTTOM,Shader.TileMode.CLAMP)); c.drawRect(0,0,getWidth(),h,gradientPaint); gradientPaint.setShader(null); }
     }
     void addSection(LinearLayout into, String title){ TextView t=a.text(title, 9.5f, SECTION_COLOR, "sans-serif-medium"); t.setGravity(Gravity.CENTER_VERTICAL); t.setPadding(a.p(SettingsController.Row.PAD),0,0,0); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.p(SECTION_H)); lp.topMargin=a.p(SECTION_GAP); into.addView(t,lp); }
     void refreshMenuFlags(){ for(Item it:items) if(it instanceof MenuFlag) it.invalidate(); }
@@ -116,7 +123,7 @@ class LauncherSettings {
     LinearLayout panel(String title){
         LinearLayout p=new LinearLayout(a); p.setOrientation(LinearLayout.VERTICAL);
         int pd=a.p(SettingsController.PANEL_PAD); p.setPadding(pd, 0, pd, pd);
-        GradientDrawable bg=new GradientDrawable(); bg.setColor(FILL); bg.setCornerRadius(a.p(SettingsController.PANEL_R)); bg.setStroke(1, SettingsController.PANEL_EDGE);
+        GradientDrawable bg=new GradientDrawable(); bg.setColor(SUB_FILL); bg.setCornerRadius(a.p(SettingsController.PANEL_R)); bg.setStroke(1, SettingsController.PANEL_EDGE);
         p.setBackground(bg);
         TextView t=a.text(title, TITLE, Color.WHITE, "sans-serif"); t.setGravity(Gravity.CENTER);
         p.addView(t, new LinearLayout.LayoutParams(-1, a.p(TITLE_H)));
