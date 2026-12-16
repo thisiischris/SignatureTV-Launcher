@@ -206,7 +206,7 @@ class FolderController {
         LinearLayout panel=a.grid.menuPanel();
         title=a.text("", TITLE, Color.WHITE, "sans-serif"); title.setGravity(Gravity.CENTER); title.setSingleLine(); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         panel.addView(title, new LinearLayout.LayoutParams(-1, a.p(TITLE_H)));
-        scroll=new ScrollView(a); scroll.setVerticalScrollBarEnabled(false);
+        scroll=new ScrollView(a); scroll.setVerticalScrollBarEnabled(false); scroll.setClipChildren(false); scroll.setClipToPadding(false);
         appGrid=new GridLayout(a); appGrid.setClipChildren(false);
         int pd=a.p(PAD); appGrid.setPadding(pd, pd, pd, Math.max(0, pd-a.p(MainActivity.APP_ROW_GAP))); // the last row's own bottom gap makes up the rest
         scroll.addView(appGrid);
@@ -238,7 +238,7 @@ class FolderController {
     /** App tile inside the open folder: Centre closes the folder and launches, a hold opens the app menu (with Remove from Folder). */
     View appTile(final String[] app){
         final GlowFrame g=(GlowFrame)a.appTile(app[0], app[1], app[2]);
-        g.appTile=true;
+        g.markAppTile();
         g.setOnClickListener(v->{ close(); a.launchApp(app[0], app[1]); });
         final Runnable menu=()->a.grid.tileMenu(g, app, -1);
         g.setOnLongClickListener(v->{ menu.run(); return true; });

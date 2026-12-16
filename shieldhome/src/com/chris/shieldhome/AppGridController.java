@@ -162,7 +162,7 @@ class AppGridController {
     /** Grid tile for an app or a folder (FolderController entry); both drag, hold for a menu and take the icon highlight. */
     View homeTile(final String[] item, final int i){
         final GlowFrame g = (GlowFrame)(FolderController.isFolder(item) ? this.a.folders.tile(item) : this.a.appTile(item[0], item[1], item[2]));
-        g.appTile=true;
+        g.markAppTile();
         final Runnable menu=()->tileMenu(g, item, tileIx(g));
         g.setOnLongClickListener(v->{ menu.run(); return true; });
         g.setOnKeyListener((v,k,e)->{

@@ -171,7 +171,7 @@ public class MainActivity extends Activity {
         hourlyRow.setText(b); hourlyRow.setVisibility(b.length()>0?View.VISIBLE:View.GONE);
     }
     /** v104: Launcher settings closed or changed: re-apply the status pill, the tab bar and (v120, hidden apps) the app grid. */
-    void applyLauncher(){ grid.buildHomeGrid(); layout.applyStatus(); showTime(); showWeather(); applyTabs(); refreshCards(); if(homeGrid!=null) for(int i=0;i<homeGrid.getChildCount();i++) if(homeGrid.getChildAt(i) instanceof GlowFrame) ((GlowFrame)homeGrid.getChildAt(i)).updateHighlight(); if (theme.load(prefs())) applyTheme(); }
+    void applyLauncher(){ grid.buildHomeGrid(); if(homeGrid!=null) invalidateTree(homeGrid); if(folders.appGrid!=null) invalidateTree(folders.appGrid); layout.applyStatus(); showTime(); showWeather(); applyTabs(); refreshCards(); if (theme.load(prefs())) applyTheme(); }
     /** v117: theme/accent changed: recolour the background tint, search field and settings panel, then redraw every view (they read Theme while drawing). */
     void applyTheme(){ layout.applyTheme(); launcher.applyTheme(); invalidateTree(root); }
     static void invalidateTree(View v){ v.invalidate(); if (v instanceof ViewGroup) for (int i=0;i<((ViewGroup)v).getChildCount();i++) invalidateTree(((ViewGroup)v).getChildAt(i)); }
@@ -208,7 +208,6 @@ public class MainActivity extends Activity {
         g.setFocusable(true); g.setClickable(true);
         g.setOnFocusChangeListener((x,f)->{
             if (x.getParent()==null) return;
-            g.updateHighlight();
             if (editMode){ if (x==dragV) x.setTranslationZ(p(18)); return; }
             if (x==menuOwner && !f) return;
             if (x==menuPop){ if (f) menuPop=null; return; }
@@ -245,6 +244,17 @@ public class MainActivity extends Activity {
         Paint bl=new Paint(Paint.ANTI_ALIAS_FLAG);
         bl.setColor(Color.WHITE); bl.setMaskFilter(new BlurMaskFilter(p(HALO_BLUR), BlurMaskFilter.Blur.NORMAL));
         c.drawRoundRect(pad-s, pad-s, pad+w+s, pad+h+s, r+s, r+s, bl);
+        glowBmps.put(k, bm); return bm;
+    }
+    Bitmap tileGlowBmp(int w, int h, float r){
+        String k="tile-glow:"+w+"x"+h+":"+(int)r;
+        Bitmap hit=glowBmps.get(k); if (hit!=null && !hit.isRecycled()) return hit;
+        int pad=GlowFrame.tileHighlightPad(this);
+        Bitmap bm=Bitmap.createBitmap(Math.max(1,w+pad*2), Math.max(1,h+pad*2), Bitmap.Config.ALPHA_8);
+        Canvas c=new Canvas(bm);
+        Paint bl=new Paint(Paint.ANTI_ALIAS_FLAG);
+        bl.setColor(Color.WHITE); bl.setAlpha(GlowFrame.TILE_HIGHLIGHT_MASK_ALPHA); bl.setMaskFilter(new BlurMaskFilter(p(GlowFrame.TILE_HIGHLIGHT_BLUR), BlurMaskFilter.Blur.OUTER));
+        c.drawRoundRect(pad, pad, pad+w, pad+h, r, r, bl);
         glowBmps.put(k, bm); return bm;
     }
     /** v87: halo colour from a tiny sample of a tile: saturation-weighted average (so logos/accents win over white or dark fills), then lifted to a bright, slightly softened glow. */

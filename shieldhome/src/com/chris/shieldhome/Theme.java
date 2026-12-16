@@ -54,4 +54,5 @@ class Theme {
     int headerBottom(){ return panelFill; }
     int tabHighlight(){ return tabHighlight; }
     int rowFocus(){ return rowFocus; }
+    int accentColor(){ return accentRgb; }
 }
