@@ -227,6 +227,18 @@ class TvData {
         } catch (Exception e) { android.util.Log.w("ShieldHome", "recs " + e); }
         return n;
     }
+    List<Object[]> appPrograms(String pkg){
+        List<Object[]> out=new ArrayList<>(); Set<String> seen=new HashSet<>();
+        String wnOrder=TvContract.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS+" DESC";
+        try(Cursor c=a.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI,null,"package_name=?",new String[]{pkg},wnOrder)){
+            while(c!=null&&c.moveToNext()){ Object[] o=prog(c,true); if(o!=null&&o[2]!=null&&seen.add(clean(s(c,"title"))+"|"+uriOf(o[3]))) out.add(o); }
+        }catch(Exception e){ android.util.Log.w("ShieldHome","app watch next "+e); }
+        String order=TvContract.PreviewPrograms.COLUMN_CHANNEL_ID+" ASC, "+TvContract.PreviewPrograms.COLUMN_WEIGHT+" DESC";
+        try(Cursor c=a.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,null,"package_name=?",new String[]{pkg},order)){
+            while(c!=null&&c.moveToNext()){ Object[] o=prog(c,false); if(o!=null&&o[2]!=null&&seen.add(clean(s(c,"title"))+"|"+uriOf(o[3]))) out.add(o); }
+        }catch(Exception e){ android.util.Log.w("ShieldHome","app programs "+e); }
+        return out;
+    }
     /** Top MAX_ITEMS by score with YouTube held to YT_CAP while others remain (the row still fills from YouTube if they run out),
      *  then interleaved: each slot takes the best remaining item from a different app than the previous slot when one exists. */
     static List<Object[]> choose(List<Object[]> cands) {

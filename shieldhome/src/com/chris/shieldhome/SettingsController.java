@@ -152,12 +152,21 @@ class SettingsController {
         @Override protected void onFocusChanged(boolean f, int d, Rect r){ super.onFocusChanged(f,d,r); invalidate(); }
         /** v107: sub-rows (a pill's Name/Shows) are drawn slightly dimmer. */
         boolean sub;
+        android.graphics.drawable.Drawable leading;
+        void drawLeading(Canvas c,float x,float y,float box){
+            int iw=leading.getIntrinsicWidth(), ih=leading.getIntrinsicHeight();
+            if(iw<=0||ih<=0){ leading.setBounds(Math.round(x),Math.round(y),Math.round(x+box),Math.round(y+box)); }
+            else { float scale=Math.min(box/iw,box/ih); float dw=iw*scale, dh=ih*scale; float l=x+(box-dw)/2f,t=y+(box-dh)/2f; leading.setBounds(Math.round(l),Math.round(t),Math.round(l+dw),Math.round(t+dh)); }
+            leading.draw(c);
+        }
         @Override protected void onDraw(Canvas c){
             float w=getWidth(), h=getHeight(); boolean fo=isFocused();
             int alpha=c.saveLayerAlpha(0, 0, w, h, sub && !fo?Math.round(255*LauncherSettings.SUB_ALPHA):255);
             if (fo){ pt.setColor(Color.argb(240,255,255,255)); c.drawRoundRect(0,0,w,h,h/2,h/2,pt); }
             pt.setColor(fo?FG_FOCUS:Color.WHITE); pt.setTextSize(a.p(LABEL));
-            c.drawText(label, a.p(PAD), baseline(h), pt);
+            float left=a.p(PAD);
+            if (leading!=null){ int d=a.p(26); drawLeading(c,left,(h-d)/2f,d); left+=a.p(34); }
+            c.drawText(label, left, baseline(h), pt);
             value(c, w, h, fo);
             c.restoreToCount(alpha);
         }

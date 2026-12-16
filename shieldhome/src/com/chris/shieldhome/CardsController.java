@@ -38,11 +38,13 @@ class CardsController {
     LinearLayout capLine; ImageView capIcon; TextView capText, capSub; int capBlockH; boolean rowLifted;
     static final String[] LIVE_PKGS = {"tv.pluto.android","com.cnbc.client","com.haystack.android","com.plexapp.android"};
     String cardsBindSig="";
+    String focusApp;
     Map<String,Long> plutoIdsCache=new HashMap<>();
     CardsController(MainActivity a) { this.a = a; }
 
     String cardSig(){
-        StringBuilder b=new StringBuilder(a.tab==0?"P|":"L|");
+        StringBuilder b=new StringBuilder(focusApp!=null?"A|"+focusApp+"|":a.tab==0?"P|":"L|");
+        if(focusApp!=null) return b.toString();
         if (a.tab==0){ if (a.wnPickCache!=null) for (Object[] o: a.wnPickCache) b.append(o[0]).append('|').append(o[1]).append('|').append(o[2]).append(','); }
         else { if (plutoIdsCache!=null) b.append(plutoIdsCache); b.append('|').append(plutoSlug.size()); }
         return b.toString();
@@ -202,6 +204,14 @@ class CardsController {
 
     void refreshCards(){
         if (a.cardRow==null) return;
+        if(focusApp!=null){
+            List<Object[]> programs=a.tv.appPrograms(focusApp); StringBuilder sb=new StringBuilder(cardSig());
+            for(Object[] o:programs) sb.append(o[1]).append('|').append(TvData.uriOf(o[3])).append(',');
+            String sig=sb.toString(); if(sig.equals(cardsBindSig)&&a.cardRow.getChildCount()>0)return;
+            cardsBindSig=sig; a.cardRow.removeAllViews(); a.cardRow.setPadding(0,0,(VISIBLE_CARDS-1)*(a.p(CARD_W)+a.p(CARD_GAP)),0); if(a.cardScroll!=null)a.cardScroll.scrollTo(0,0);
+            int i=0; for(Object[] o:programs){ final String pkg=(String)o[0]; final Intent in=new Intent((Intent)o[3]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); View v=card(null,(String)o[2],false,pkg,(String)o[1],null,(Float)o[4],()->startSafe(in,pkg)); addCard(v,i++); }
+            a.h.post(this::updateCardAlphas); return;
+        }
         if (a.tab==0 && !a.playNextOn()) a.applyTabs();
         if (a.tab==1 && liveCache!=null && !liveCache.isEmpty()){
             showLiveCache(); cardsBindSig=cardSig(); a.h.post(this::updateCardAlphas); return;

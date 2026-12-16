@@ -61,6 +61,10 @@ class LauncherSettings {
     /** Label of a launchable app (app grid list), or null. */
     String appLabel(String pkg){ for (String[] ap: a.apps()) if (ap[0].equals(pkg)) return ap[2]; return null; }
     String srcLabel(String src){ return SRC_LIVE.equals(src) ? SegBar.LIVE : appLabel(src); }
+    android.graphics.drawable.Drawable srcIcon(String src){
+        if (SRC_LIVE.equals(src)) return new android.graphics.drawable.Drawable(){ final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG); @Override public void draw(Canvas c){ Rect b=getBounds(); float sw=a.p(1.5f), stand=a.p(3), base=b.bottom-stand-sw; p.setColor(Color.argb(190,255,255,255)); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(sw); c.drawRoundRect(b.left,b.top,b.right,base,a.p(4),a.p(4),p); c.drawLine(b.centerX(),base,b.centerX(),b.bottom-sw,p); c.drawLine(b.left+a.p(5),b.bottom-sw,b.right-a.p(5),b.bottom-sw,p); p.setStyle(Paint.Style.FILL); c.drawCircle(b.centerX(),b.centerY()-stand/2,Math.min(a.p(2), Math.max(1,(base-b.top)/5)),p); } @Override public void setAlpha(int x){} @Override public void setColorFilter(android.graphics.ColorFilter f){} @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;} };
+        try { android.content.Intent li=a.pm.getLeanbackLaunchIntentForPackage(src); android.graphics.drawable.Drawable d=a.pm.getApplicationBanner(src); if(d==null&&li!=null)d=a.pm.getActivityBanner(li); if(d==null)d=a.pm.getApplicationIcon(src); return d; } catch(Exception e){ return null; }
+    }
 
     void build(){
         screen=new FrameLayout(a); screen.setBackgroundColor(SCRIM); screen.setVisibility(View.GONE);
@@ -71,7 +75,7 @@ class LauncherSettings {
         addRows(panel, items);
         for (int i=0;i<SegBar.PILLS;i++){
             PillToggle t=new PillToggle(i); items.add(t); addRow(panel, t, false);
-            for (Item sub: new Item[]{new Name(i), new Shows(i)}){ items.add(sub); t.subs.add(sub); addRow(panel, sub, true); }
+            for (Item sub: new Item[]{new Name(i), new App(i)}){ items.add(sub); t.subs.add(sub); addRow(panel, sub, true); }
         }
         syncSubs();
         TextView credit=a.text(CREDIT, CREDIT_TEXT, CREDIT_COLOR, "sans-serif"); credit.setGravity(Gravity.CENTER); credit.setFocusable(false);
@@ -133,14 +137,14 @@ class LauncherSettings {
         page.setVisibility(View.VISIBLE); subFrom.invalidate(); subFrom.requestFocus();
     }
     /** Source picker: built-in Live TV, then the launchable apps; the current source is ticked and focused. */
-    void pick(Shows from){
+    void pick(App from){
         List<Choice> ch=new ArrayList<>(); ch.add(new Choice(from.pill, SRC_LIVE, SegBar.LIVE));
         for (String[] ap: a.apps()) ch.add(new Choice(from.pill, ap[0], ap[2]));
         String src=pillSrc(from.pill); Choice at=ch.get(0);
         for (Choice c: ch) if (c.src.equals(src)){ at=c; break; }
         at.current=true; subRows.addAll(ch);
         LinearLayout list=new LinearLayout(a); list.setOrientation(LinearLayout.VERTICAL); addRows(list, subRows);
-        openSub(from, pillLabel(from.pill)+" "+from.label.toLowerCase()).addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
+        openSub(from, pillLabel(from.pill)+" App").addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
         at.requestFocus();
     }
     /** Rename field: the on-screen keyboard's Done/Enter saves (an empty name restores the default), Back cancels. */
@@ -169,7 +173,7 @@ class LauncherSettings {
             }
             return true;
         });
-        openSub(from, pillLabel(from.pill)+" "+from.label.toLowerCase()).addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
+        openSub(from, pillLabel(from.pill)+" Name").addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
         a.searchDim.showKb(field);
     }
 
@@ -216,19 +220,22 @@ class LauncherSettings {
         @Override void value(Canvas c, float w, float h, boolean fo){ drawRight(c, w, h, fo, fit(text(), w)+NEXT); }
     }
     class Name extends Link {
-        Name(int pill){ super(pill, "name"); }
+        Name(int pill){ super(pill, "Name"); }
         @Override String text(){ return pillName(pill); }
         @Override void open(){ rename(this); }
     }
-    class Shows extends Link {
-        Shows(int pill){ super(pill, "shows"); }
+    class App extends Link {
+        static final float ICON_GAP=5f;
+        App(int pill){ super(pill, "App"); }
         @Override String text(){ return srcLabel(pillSrc(pill)); }
+        @Override protected void onDraw(Canvas c){ super.onDraw(c); android.graphics.drawable.Drawable d=srcIcon(pillSrc(pill)); if(d!=null){ String s=fit(text(), getWidth())+NEXT; int z=a.p(22), gap=a.p(ICON_GAP); float right=getWidth()-a.p(SettingsController.Row.PAD)-pt.measureText(s); int x=Math.round(right-gap-z), y=(getHeight()-z)/2; fitDrawable(d,x,y,z,z); d.draw(c); } }
+        void fitDrawable(android.graphics.drawable.Drawable d,int x,int y,int w,int h){ int iw=d.getIntrinsicWidth(), ih=d.getIntrinsicHeight(); if(iw<=0||ih<=0){d.setBounds(x,y,x+w,y+h);return;} float scale=Math.min(w/(float)iw,h/(float)ih); int dw=Math.round(iw*scale), dh=Math.round(ih*scale); int l=x+(w-dw)/2,t=y+(h-dh)/2; d.setBounds(l,t,l+dw,t+dh); }
         @Override void open(){ pick(this); }
     }
     /** Source picker row: Centre saves it for the pill and returns to the page. */
     class Choice extends Item {
         final int pill; final String src; boolean current;
-        Choice(int pill, String src, String label){ super(label); this.pill=pill; this.src=src; }
+        Choice(int pill, String src, String label){ super(label); this.pill=pill; this.src=src; leading=srcIcon(src); }
         @Override void act(int k){ if (!ok(k)) return; a.prefs().edit().putString(pillKey(pill, SRC), src).apply(); closeSub(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ if (current) drawRight(c, w, h, fo, CHECK); }
     }

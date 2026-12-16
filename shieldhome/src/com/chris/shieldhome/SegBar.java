@@ -36,7 +36,7 @@ class SegBar extends LinearLayout {
         static int tabOf(View v){ return v!=null && v.getTag() instanceof Integer ? (Integer)v.getTag() : -1; }
         /** Focusing a tab segment selects its tab; an app pill only takes the highlight while focused. */
         void segFocus(View v, boolean f){
-            if (f){ sel=v; pick(tabOf(v)); lift(true); }
+            if (f){ sel=v; if (tabOf(v)<0 && v.getTag() instanceof String){ String pk=(String)v.getTag(); if(!pk.equals(activity.cards.focusApp)){ activity.cards.focusApp=pk; activity.refreshCards(); activity.resetCardRow(); } } else { activity.cards.focusApp=null; pick(tabOf(v)); } lift(true); }
             else post(()->{ if (!hasFocus()){ lift(false); if (tabOf(sel)<0){ slide(true); color(); } } });
         }
         void pick(int t){
@@ -70,6 +70,8 @@ class SegBar extends LinearLayout {
         /** Play Next when it has content; the pills as set in Launcher settings (Pill 1 always shown, so the bar never goes blank).
          *  The tab falls back to a shown one (Live TV content when only app pills are left), and focus on a hidden segment moves to it. */
         void apply(boolean pn){
+            // Rebuilding the tab segments restores a normal content tab; an app row is only active while its app segment owns focus.
+            activity.cards.focusApp=null;
             boolean had=hasFocus();
             show(play, pn);
             for (int i=0;i<PILLS;i++){
