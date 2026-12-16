@@ -240,7 +240,7 @@ public class MainActivity extends Activity {
     }
     /** Rounded tile background (TILE fill, hairline edge); returned so banner/icon tiles can recolour it. */
     GradientDrawable tileBg(FrameLayout f){ f.setClipToOutline(true); GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(p(TILE_R)); bg.setColor(TILE); bg.setStroke(1, Color.argb(30,255,255,255)); f.setBackground(bg); return bg; }
-    /** Icon-and-label tile body: centred icon on top, label below (system Settings, apps without a banner, Launcher Settings). */
+    /** Icon-and-label tile body: centred icon on top, label below (system Settings and apps without a banner). */
     void iconLabel(FrameLayout f, Drawable icon, String label){
         ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.FIT_CENTER); iv.setImageDrawable(icon);
         f.addView(iv, lp(p(30), p(30), Gravity.CENTER_HORIZONTAL|Gravity.TOP, 0, p(9), 0, 0));
@@ -266,14 +266,6 @@ public class MainActivity extends Activity {
         final Intent li = new Intent(Intent.ACTION_MAIN).setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         View gv = focusable(f, TILE_R, APP_FOCUS, ()->{ try{ startActivity(li);}catch(Exception e){} });
         gv.setTag(pkg); return gv;
-    }
-    /** v105: Launcher Settings tile, styled like the system Settings tile; opens the settings page. Tagged TILE_KEY (not a package). */
-    View launcherTile(){
-        FrameLayout f = new FrameLayout(this); tileBg(f);
-        Drawable icon = getDrawable(R.drawable.ic_launcher_settings); icon.setTint(TILE_FG);
-        iconLabel(f, icon, LauncherSettings.TILE_LABEL);
-        View gv = focusable(f, TILE_R, APP_FOCUS, launcher::show);
-        gv.setTag(LauncherSettings.TILE_KEY); return gv;
     }
     // Banner: use its edge colour so the banner blends into the tile. Icon: dominant (most saturated common) colour, darkened.
     int brandColor(Drawable d, boolean edge){
@@ -371,7 +363,7 @@ public class MainActivity extends Activity {
     // ---------- v6: quick settings, featured toggle, dimmer, weather ----------
     PillView searchV, speakV, typeV; LinearLayout searchSplit; EditText searchField; TextView heroLabel;
     SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher;
-    PillView gear, dimBar, heroBtn, statusPill; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim; HeroDots heroDots;
+    PillView gear, topSettings, dimBar, heroBtn, statusPill; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim, settingsReturnView; HeroDots heroDots;
     float dimFill;
     int dimPct(){ return searchDim.dimPct(); }
     void setDimPct(int pct){ searchDim.setDimPct(pct); }

@@ -215,6 +215,7 @@ class FocusController {
         List<View> o = new ArrayList<>();
         if (sec == 0) {
             if (a.gear != null) o.add(a.gear);
+            if (a.topSettings != null) o.add(a.topSettings);
             if (a.searchOpen){ if (a.speakV!=null) o.add(a.speakV); if (a.typeV!=null) o.add(a.typeV); }
             else if (a.searchTyping && a.searchField!=null) o.add(a.searchField);
             else if (a.searchV != null && a.searchV.getVisibility() == View.VISIBLE) o.add(a.searchV);
@@ -255,7 +256,7 @@ class FocusController {
     int secOf(View f) {
         if (a.homeGrid == null || a.cardRow == null) return -1;
         for (View x = f; x != null; x = x.getParent() instanceof View ? (View) x.getParent() : null) {
-            if (x == a.gear || x == a.searchV || x == a.speakV || x == a.typeV || x == a.searchField) return 0;
+            if (x == a.gear || x == a.topSettings || x == a.searchV || x == a.speakV || x == a.typeV || x == a.searchField) return 0;
             if (x == a.settings.icon) return 0;
             if (x == a.heroG || x == a.wallpaper.lock) return 1;
             if (x.getParent() == a.tabBar) return 2;
@@ -266,16 +267,13 @@ class FocusController {
     }
 
     int topIdx(View v) {
-        if (v == a.gear) return 0;
-        if (v == a.searchV || v == a.speakV || v == a.searchField) return 1;
-        if (v == a.typeV) return 2;
-        return -1;
+        return secItems(0).indexOf(v);
     }
     View savedView() {
         resolveKey();
         if (savedSec == 0) {
-            if (savedIdx == 0) return a.gear;
-            return a.searchV;
+            List<View> top=secItems(0);
+            return top.isEmpty()?null:top.get(Math.min(savedIdx,top.size()-1));
         }
         List<View> it = secItems(savedSec);
         int s2 = savedSec;
@@ -310,6 +308,7 @@ class FocusController {
     String name(View v) {
         if (v == a.gear) return "gear";
         if (v == a.searchV || v == a.searchField) return "search";
+        if (v == a.topSettings) return "settings";
         if (v == a.speakV) return "speak";
         if (v == a.typeV) return "type";
         if (v == a.heroG || v == a.heroBtn) return "hero";

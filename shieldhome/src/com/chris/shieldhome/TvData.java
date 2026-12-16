@@ -227,18 +227,49 @@ class TvData {
         } catch (Exception e) { android.util.Log.w("ShieldHome", "recs " + e); }
         return n;
     }
-    List<Object[]> appPrograms(String pkg){
-        List<Object[]> out=new ArrayList<>(); Set<String> seen=new HashSet<>();
-        String wnOrder=TvContract.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS+" DESC";
-        try(Cursor c=a.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI,null,"package_name=?",new String[]{pkg},wnOrder)){
-            while(c!=null&&c.moveToNext()){ Object[] o=prog(c,true); if(o!=null&&o[2]!=null&&seen.add(clean(s(c,"title"))+"|"+uriOf(o[3]))) out.add(o); }
-        }catch(Exception e){ android.util.Log.w("ShieldHome","app watch next "+e); }
+    /** Guide tiles for a launchable app, ordered TIF programs by channel then preview programs by channel/weight. */
+    List<Object[]> guideItems(String pkg){
+        List<Object[]> out=new ArrayList<>(); Set<Long> channelIds=new HashSet<>(), previewChannelIds=new HashSet<>();
+        Map<Long,Object[]> current=new LinkedHashMap<>(); Map<Long,Long> currentStart=new HashMap<>();
+        long now=System.currentTimeMillis();
+        try(Cursor c=a.getContentResolver().query(TvContract.Channels.CONTENT_URI,null,null,null,null)){
+            while(c!=null&&c.moveToNext()){
+                long id=l(c,"_id"); String owner=s(c,"package_name");
+                if(pkg.equals(owner)) {
+                    if(TvContract.Channels.TYPE_PREVIEW.equals(s(c,"type"))) previewChannelIds.add(id);
+                    else channelIds.add(id);
+                }
+            }
+        }catch(Exception e){android.util.Log.w("ShieldHome","guide channels "+e);}
+        try(Cursor c=a.getContentResolver().query(TvContract.Programs.CONTENT_URI,null,null,null,TvContract.Programs.COLUMN_CHANNEL_ID+" ASC, "+TvContract.Programs.COLUMN_START_TIME_UTC_MILLIS+" ASC")){
+            while(c!=null&&c.moveToNext()){
+                long channel=l(c,"channel_id"), start=l(c,"start_time_utc_millis"), end=l(c,"end_time_utc_millis");
+                if(!channelIds.contains(channel)||start>now||end<=now)continue;
+                Object[] item=guideItem(c,pkg); if(item==null)continue;
+                Long prior=currentStart.get(channel); if(prior==null||start>prior){current.put(channel,item);currentStart.put(channel,start);}
+            }
+        }catch(Exception e){android.util.Log.w("ShieldHome","guide programs "+e);}
+        out.addAll(current.values());
         String order=TvContract.PreviewPrograms.COLUMN_CHANNEL_ID+" ASC, "+TvContract.PreviewPrograms.COLUMN_WEIGHT+" DESC";
-        try(Cursor c=a.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,null,"package_name=?",new String[]{pkg},order)){
-            while(c!=null&&c.moveToNext()){ Object[] o=prog(c,false); if(o!=null&&o[2]!=null&&seen.add(clean(s(c,"title"))+"|"+uriOf(o[3]))) out.add(o); }
-        }catch(Exception e){ android.util.Log.w("ShieldHome","app programs "+e); }
+        try(Cursor c=a.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,null,null,null,order)){
+            while(c!=null&&c.moveToNext()){
+                if(!pkg.equals(s(c,"package_name")))continue;
+                int channelColumn=c.getColumnIndex("channel_id");
+                if(channelColumn>=0 && !previewChannelIds.contains(c.getLong(channelColumn)))continue;
+                Object[] item=guideItem(c,pkg); if(item!=null)out.add(item);
+            }
+        }catch(Exception e){android.util.Log.w("ShieldHome","guide preview "+e);}
         return out;
     }
+    Object[] guideItem(Cursor c,String pkg){
+        String art=landArt(s(c,"thumbnail_uri"),s(c,"poster_art_uri"));
+        String title=clean(s(c,"title")); if(art==null||title==null||title.trim().isEmpty())return null;
+        Intent in=null; try{String u=s(c,"intent_uri");if(u!=null){in=Intent.parseUri(u,Intent.URI_INTENT_SCHEME);if(in.resolveActivity(a.pm)==null)in=null;}}catch(Exception ignored){}
+        if(in==null){try{in=a.pm.getLeanbackLaunchIntentForPackage(pkg);}catch(Exception ignored){}}
+        if(in==null)in=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg);
+        return new Object[]{pkg,title,art,in,-1f};
+    }
+
     /** Top MAX_ITEMS by score with YouTube held to YT_CAP while others remain (the row still fills from YouTube if they run out),
      *  then interleaved: each slot takes the best remaining item from a different app than the previous slot when one exists. */
     static List<Object[]> choose(List<Object[]> cands) {

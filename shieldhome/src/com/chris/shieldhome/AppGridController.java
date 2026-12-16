@@ -24,11 +24,11 @@ class AppGridController {
     final MainActivity a;
     AppGridController(MainActivity a) { this.a = a; }
 
-    View[] slideViews(){ return new View[]{this.a.clk, this.a.gear, this.a.searchV, this.a.searchSplit, this.a.searchField, this.a.dimBar, this.a.heroG, this.a.tabBar, this.a.cardWrap, this.a.homeGrid}; }
+    View[] slideViews(){ return new View[]{this.a.clk, this.a.gear, this.a.topSettings, this.a.searchV, this.a.searchSplit, this.a.searchField, this.a.dimBar, this.a.heroG, this.a.tabBar, this.a.cardWrap, this.a.homeGrid}; }
     void setDrawer(boolean on){ boolean edge=this.a.drawerOpen!=on; this.a.drawerOpen=on; this.slideHome(edge); }
     void fadeChrome(boolean hide){
         float a=hide?0f:1f;
-        for (View v: new View[]{this.a.clk, this.a.gear, this.a.searchV, this.a.searchSplit, this.a.searchField, this.a.dimBar}){
+        for (View v: new View[]{this.a.clk, this.a.gear, this.a.topSettings, this.a.searchV, this.a.searchSplit, this.a.searchField, this.a.dimBar}){
             if (v==null) continue;
             if (v==this.a.dimBar && !this.a.dimSlide) continue;
             if (v==this.a.searchSplit && !this.a.searchOpen) continue;
@@ -37,6 +37,7 @@ class AppGridController {
             v.animate().alpha(a).setDuration(600).setInterpolator(this.a.drawerIp).withEndAction(()->{ if (this.a.drawerOpen) v.setVisibility(View.INVISIBLE); }).start();
         }
         if (this.a.gear!=null) this.a.gear.setFocusable(!hide);
+        if (this.a.topSettings!=null) this.a.topSettings.setFocusable(!hide);
         if (this.a.searchV!=null) this.a.searchV.setFocusable(!hide && !this.a.dimSlide && !this.a.searchOpen);
         if (this.a.speakV!=null){ this.a.speakV.setFocusable(!hide && this.a.searchOpen && !this.a.dimSlide); this.a.typeV.setFocusable(!hide && this.a.searchOpen && !this.a.dimSlide); }
     }
@@ -115,7 +116,7 @@ class AppGridController {
             else a.glideOn=false;
         }
     };
-    /** Installed apps in saved (or usage) order, plus the Launcher Settings tile: last unless the user moved it (its key is then in the saved order). */
+    /** Installed apps in saved (or usage) order. */
     List<String[]> homeApps(){
         List<String[]> all = new ArrayList<>(this.a.apps());
         String saved = this.a.prefs().getString("order", null);
@@ -129,10 +130,8 @@ class AppGridController {
                 int ia=pref.indexOf(x[0]), ib=pref.indexOf(y[0]); if(ia<0)ia=99; if(ib<0)ib=99;
                 return ia!=ib?ia-ib:x[2].compareToIgnoreCase(y[2]);
             });
-            all.add(LauncherSettings.TILE_APP);
             return all;
         }
-        all.add(LauncherSettings.TILE_APP);
         List<String[]> out=new ArrayList<>(); Set<String> seen=new HashSet<>();
         for (String key: saved.split(",")){
             if (key.isEmpty() || key.equals("_")) continue;
@@ -141,8 +140,7 @@ class AppGridController {
         for (String[] app: all) if (seen.add(app[0]+"/"+app[1])) out.add(app);
         return out;
     }
-    /** The Launcher Settings tile is saved only when it is not last, so a tile left at the end stays after apps installed later. */
-    void saveHome(List<String[]> l){ StringBuilder sb=new StringBuilder(); for (int i=0;i<l.size();i++){ String[] app=l.get(i); if (app==null || (LauncherSettings.isTile(app) && i==l.size()-1)) continue; if (sb.length()>0) sb.append(','); sb.append(app[0]).append('/').append(app[1]); } this.a.prefs().edit().putString("order", sb.toString()).commit(); }
+    void saveHome(List<String[]> l){ StringBuilder sb=new StringBuilder(); for (String[] app:l){ if (app==null) continue; if (sb.length()>0) sb.append(','); sb.append(app[0]).append('/').append(app[1]); } this.a.prefs().edit().putString("order", sb.toString()).commit(); }
     GridLayout.LayoutParams gridLp(int i){ GridLayout.LayoutParams gl = new GridLayout.LayoutParams(); gl.width=this.a.p(this.a.APP_W); gl.height=this.a.p(this.a.APP_H); gl.rightMargin = (i%6==5)?0:this.a.p(this.a.APP_HG); gl.bottomMargin = this.a.p(this.a.APP_ROW_GAP); return gl; }
     /** v82: drawer-open top of row 0 (was 17); 40 balances top vs the space under the last visible row (row 4 ends at ~532.5 of 576). */
     static final float DRAWER_TOP_Y=40f;
@@ -169,7 +167,7 @@ class AppGridController {
         }
     }
     View homeTile(final String[] app, final int i){
-        final GlowFrame g = (GlowFrame)(LauncherSettings.isTile(app) ? this.a.launcherTile() : this.a.appTile(app[0], app[1], app[2]));
+        final GlowFrame g = (GlowFrame)this.a.appTile(app[0], app[1], app[2]);
         g.setOnLongClickListener(v->{ if (!this.a.editMode) appMenu(g, app, tileIx(g)); return true; });
         g.setOnKeyListener((v,k,e)->{
             int ix=tileIx(v);
@@ -368,11 +366,10 @@ class AppGridController {
         GradientDrawable bg=new GradientDrawable(); bg.setColor(Color.argb(235,28,28,32)); bg.setCornerRadius(this.a.p(MENU_R)); bg.setStroke(Math.max(1,this.a.p(1)), Color.argb(51,255,255,255));
         p.setBackground(bg); p.setPadding(this.a.p(8),this.a.p(8),this.a.p(8),this.a.p(8)); p.setElevation(this.a.p(18));
         String[] labs={"Edit Home Screen","Force Stop","App Info","Uninstall"};
-        // The Launcher Settings tile is not a package: it only offers Edit Home Screen (reorder), and is never looked up.
-        boolean own=LauncherSettings.isTile(app), sys=!own && systemApp(app[0]);
+        boolean sys=systemApp(app[0]);
         View first=null;
         java.util.ArrayList<View> rows=new java.util.ArrayList<>();
-        for (int n=0;n<(own?1:labs.length);n++){
+        for (int n=0;n<labs.length;n++){
             final int id=n;
             boolean off=id==3 && sys;
             LinearLayout row=new LinearLayout(this.a); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(this.a.p(10),0,this.a.p(10),0);

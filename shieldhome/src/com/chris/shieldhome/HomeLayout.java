@@ -26,9 +26,11 @@ class HomeLayout {
         a.gear.setOnClickListener(v->a.openDimSlide());
         a.gear.setOnFocusChangeListener((v,f)->{ if (!f && a.dimSlide) a.closeDimSlide(); });
         place(a.gear, 35, 17, 28, 28);
+        a.topSettings = new PillView(a, a, "", 8, false); a.topSettings.setOnClickListener(v->{ if(a.dimSlide)a.closeDimSlide(); a.settingsReturnView=a.topSettings; a.launcher.show(); });
+        place(a.topSettings, 71, 17, 28, 28);
         PillView search = a.searchV = new PillView(a, a, "Search", 3, false);
         search.setOnFocusChangeListener((v,f)->{ if (f && !a.dimSlide) a.expandSearch(); });
-        place(search, 71, 17, -2, 28); // width wraps the Assistant icon + label (PillView.onMeasure)
+        place(search, 107, 17, -2, 28); // width wraps the Assistant icon + label (PillView.onMeasure)
         a.searchSplit = new LinearLayout(a); a.searchSplit.setOrientation(LinearLayout.HORIZONTAL); a.searchSplit.setGravity(Gravity.CENTER_VERTICAL);
         a.searchSplit.setVisibility(View.GONE);
         a.speakV = new PillView(a, a, "", 6, false); a.typeV = new PillView(a, a, "", 7, false);
@@ -42,7 +44,7 @@ class HomeLayout {
         a.searchSplit.addView(a.speakV, new LinearLayout.LayoutParams(a.p(49), a.p(28)));
         a.searchSplit.addView(new View(a), new LinearLayout.LayoutParams(a.p(6), a.p(28)));
         a.searchSplit.addView(a.typeV, new LinearLayout.LayoutParams(a.p(49), a.p(28)));
-        place(a.searchSplit, 71, 17, -2, 28);
+        place(a.searchSplit, 107, 17, -2, 28);
         a.searchField = new EditText(a);
         a.searchField.setSingleLine(true);
         a.searchField.setHint("Search");
@@ -71,11 +73,11 @@ class HomeLayout {
             return true;
         });
         a.searchField.setOnFocusChangeListener((v,f)->{ if (!f) a.closeSearchField(); });
-        place(a.searchField, 71, 17, 200, 28);
+        place(a.searchField, 107, 17, 200, 28);
         a.dimBar = new PillView(a, a, "", 5, false);
         a.dimBar.setFocusable(false); a.dimBar.setClickable(false); a.dimBar.setVisibility(View.GONE);
         a.dimBar.setPivotX(a.p(100)); a.dimBar.setPivotY(a.p(14));
-        place(a.dimBar, 71, 17, 200, 28);
+        place(a.dimBar, 107, 17, 200, 28);
 
         FrameLayout hero = new FrameLayout(a); hero.setClipChildren(false);
         FrameLayout artHost = new FrameLayout(a); artHost.setClipChildren(true);
@@ -119,7 +121,7 @@ class HomeLayout {
         a.heroBtn.setOnFocusChangeListener((x,f)-> a.hero.showHeroAction(f));
         a.root.addView(hero, 0, a.lp(-1, a.p(400), Gravity.TOP, 0,0,0,0));
 
-        a.tabBar = new SegBar(a); a.tabPlay=a.tabBar.play; a.tabLive=a.tabBar.pills[0];
+        a.tabBar = new SegBar(a); a.tabPlay=a.tabBar.play; a.tabLive=a.tabBar.live;
         place(a.tabBar, 35, 298, -2, 31);
 
         // Cards row: 5-tile viewport; clip off so scale+glow can draw; 6th hidden by alpha

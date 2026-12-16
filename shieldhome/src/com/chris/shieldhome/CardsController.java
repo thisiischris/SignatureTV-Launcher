@@ -205,12 +205,16 @@ class CardsController {
     void refreshCards(){
         if (a.cardRow==null) return;
         if(focusApp!=null){
-            List<Object[]> programs=a.tv.appPrograms(focusApp); StringBuilder sb=new StringBuilder(cardSig());
+            List<Object[]> programs=a.tv.guideItems(focusApp);
+            if(programs.isEmpty()) focusApp=null;
+            else {
+                StringBuilder sb=new StringBuilder(cardSig());
             for(Object[] o:programs) sb.append(o[1]).append('|').append(TvData.uriOf(o[3])).append(',');
             String sig=sb.toString(); if(sig.equals(cardsBindSig)&&a.cardRow.getChildCount()>0)return;
             cardsBindSig=sig; a.cardRow.removeAllViews(); a.cardRow.setPadding(0,0,(VISIBLE_CARDS-1)*(a.p(CARD_W)+a.p(CARD_GAP)),0); if(a.cardScroll!=null)a.cardScroll.scrollTo(0,0);
             int i=0; for(Object[] o:programs){ final String pkg=(String)o[0]; final Intent in=new Intent((Intent)o[3]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); View v=card(null,(String)o[2],false,pkg,(String)o[1],null,(Float)o[4],()->startSafe(in,pkg)); addCard(v,i++); }
             a.h.post(this::updateCardAlphas); return;
+            }
         }
         if (a.tab==0 && !a.playNextOn()) a.applyTabs();
         if (a.tab==1 && liveCache!=null && !liveCache.isEmpty()){

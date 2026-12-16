@@ -9,18 +9,17 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import java.util.*;
 
-/** v105: Launcher settings page, opened from its own tile at the end of the app grid. v106: shown over a translucent scrim so the launcher stays visible behind.
+/** Launcher settings page, opened from the top bar and shown over a translucent scrim so the launcher stays visible behind.
  *  Owns the d-pad while open: Up/Down between rows, Left/Right or Centre change a switch/choice, Centre on a pill's name or source opens the rename field
- *  or the source picker in place of the page; Back closes that, then Back returns home (focus back on the tile) and applies the changes.
+ *  or the source picker in place of the page; Back closes that, then Back returns home (focus back on the settings button) and applies the changes.
  *  Defaults match the pre-settings behaviour. */
 class LauncherSettings {
     static final String PREF_TEMP_C="temp_c", PREF_CLOCK_24="clock_24", PREF_WX="show_wx";
-    /** v106: tab-bar pill n (1..SegBar.PILLS) is saved as PREF_PILL+n+ON/NAME/SRC. New keys: the v104/v105 extra-pill prefs (pill1_on, pill1_src, ...) are ignored. */
-    static final String PREF_PILL="tab_pill", ON="_on", NAME="_name", SRC="_src";
+    /** Keep the original Live TV pill keys so existing settings survive. */
+    static final String PILL_ON="tab_pill1_on", PILL_NAME="tab_pill1_name", PILL_SRC="tab_pill1_src";
     /** Pill source for the built-in Live TV content; any other source is an app package, launched on Centre. */
     static final String SRC_LIVE="@live";
-    /** Default pill names (an empty name falls back to these); their count sets SegBar.PILLS. */
-    static final String[] PILL_DEFAULT={SegBar.LIVE, "Pill 2", "Pill 3"};
+    static final String PILL_DEFAULT=SegBar.LIVE;
     static final int NAME_MAX=20;
     static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
     static final float W=300f, TITLE=13f, TITLE_H=34f, EDGE=16f; // EDGE: min gap to the screen top/bottom; taller panels scroll
@@ -33,11 +32,7 @@ class LauncherSettings {
     static final String CREDIT="Weather data from MET Norway";
     static final float CREDIT_H=18f, CREDIT_TEXT=8.5f;
     static final int CREDIT_COLOR=Color.argb(110,255,255,255);
-    /** App-grid tile that opens the page. TILE_KEY is its view tag and saved-order key; it is not a package name, so it is never handed to package APIs. */
-    static final String TILE_KEY="@launcher", TILE_LABEL="Launcher Settings";
-    /** The tile's home-grid entry, in the {package, class, label} shape of apps() (which never contains it). */
-    static final String[] TILE_APP={TILE_KEY, "", TILE_LABEL};
-    static boolean isTile(String[] app){ return TILE_KEY.equals(app[0]); }
+    String effectivePillSrc=SRC_LIVE;
     static boolean ok(int k){ return k==KeyEvent.KEYCODE_DPAD_CENTER || k==KeyEvent.KEYCODE_ENTER; }
     final MainActivity a; final List<Item> items=new ArrayList<>(), subRows=new ArrayList<>();
     FrameLayout screen; ScrollView page; boolean open;
@@ -51,13 +46,11 @@ class LauncherSettings {
     /** wx_t is stored in °F. */
     String temp(int f){ return flag(PREF_TEMP_C, false) ? Math.round((f-32)*5f/9f)+"°C" : f+"°F"; }
 
-    static String pillKey(int i, String part){ return PREF_PILL+(i+1)+part; }
-    static String pillLabel(int i){ return "Pill "+(i+1); }
-    /** v107: every pill has a toggle; Pill 1 defaults on (so the default screen is unchanged), Pills 2 and 3 off. */
-    boolean pillOn(int i){ return flag(pillKey(i, ON), i==0); }
-    String pillName(int i){ String n=a.prefs().getString(pillKey(i, NAME), "").trim(); return n.isEmpty() ? PILL_DEFAULT[i] : n; }
-    /** Saved source; an app that is no longer installed/launchable falls back to Live TV. */
-    String pillSrc(int i){ String s=a.prefs().getString(pillKey(i, SRC), SRC_LIVE); return appLabel(s)!=null ? s : SRC_LIVE; }
+    boolean pillOn(){ return flag(PILL_ON, true); }
+    String pillName(){ String n=a.prefs().getString(PILL_NAME, "").trim(); return n.isEmpty() ? PILL_DEFAULT : n; }
+    /** Resolves the saved source only at settings/tab interaction points, never while drawing. */
+    String refreshPillSrc(){ String saved=a.prefs().getString(PILL_SRC, SRC_LIVE); effectivePillSrc=SRC_LIVE.equals(saved)||appLabel(saved)==null||a.tv.guideItems(saved).isEmpty()?SRC_LIVE:saved; return effectivePillSrc; }
+    String pillSrc(){ return effectivePillSrc; }
     /** Label of a launchable app (app grid list), or null. */
     String appLabel(String pkg){ for (String[] ap: a.apps()) if (ap[0].equals(pkg)) return ap[2]; return null; }
     String srcLabel(String src){ return SRC_LIVE.equals(src) ? SegBar.LIVE : appLabel(src); }
@@ -73,10 +66,8 @@ class LauncherSettings {
         items.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         items.add(new Flag("Show weather", PREF_WX, true, null, null));
         addRows(panel, items);
-        for (int i=0;i<SegBar.PILLS;i++){
-            PillToggle t=new PillToggle(i); items.add(t); addRow(panel, t, false);
-            for (Item sub: new Item[]{new Name(i), new App(i)}){ items.add(sub); t.subs.add(sub); addRow(panel, sub, true); }
-        }
+        PillToggle t=new PillToggle(); items.add(t); addRow(panel, t, false);
+        for (Item sub: new Item[]{new Name(), new App()}){ items.add(sub); t.subs.add(sub); addRow(panel, sub, true); }
         syncSubs();
         TextView credit=a.text(CREDIT, CREDIT_TEXT, CREDIT_COLOR, "sans-serif"); credit.setGravity(Gravity.CENTER); credit.setFocusable(false);
         panel.addView(credit, new LinearLayout.LayoutParams(-1, a.p(CREDIT_H)));
@@ -102,8 +93,8 @@ class LauncherSettings {
         if (sub){ lp.leftMargin=a.p(SUB_INDENT); r.sub=true; }
         into.addView(r, lp);
     }
-    /** Shows each pill's Name/Shows rows only while that pill is on. */
-    void syncSubs(){ for (Item it: items) if (it instanceof PillToggle) for (Item s: ((PillToggle)it).subs) s.setVisibility(pillOn(((PillToggle)it).pill)?View.VISIBLE:View.GONE); }
+    /** Shows the Live TV Name/App rows only while its toggle is on. */
+    void syncSubs(){ for (Item it: items) if (it instanceof PillToggle) for (Item s: ((PillToggle)it).subs) s.setVisibility(pillOn()?View.VISIBLE:View.GONE); }
     /** Scrolls when taller than the screen; focusing a row scrolls it into view. */
     ScrollView scroll(View content){ ScrollView s=new ScrollView(a); s.setVerticalScrollBarEnabled(false); s.addView(content); return s; }
     FrameLayout.LayoutParams centred(){ return a.lp(a.p(W), -2, Gravity.CENTER, 0, a.p(EDGE), 0, a.p(EDGE)); }
@@ -111,6 +102,7 @@ class LauncherSettings {
     void show(){
         if (open) return;
         open=true;
+        refreshPillSrc();
         screen.animate().cancel(); screen.setAlpha(0f); screen.setVisibility(View.VISIBLE); screen.bringToFront();
         screen.animate().alpha(1f).setDuration(FADE_MS).start();
         for (Item it: items) it.invalidate(); // pill sources may have changed with installs/uninstalls
@@ -121,7 +113,7 @@ class LauncherSettings {
         if (!open) return;
         open=false;
         a.applyLauncher();
-        View tile=a.homeGrid.findViewWithTag(TILE_KEY); if (tile!=null) tile.requestFocus();
+        View target=a.settingsReturnView; a.settingsReturnView=null; if (target!=null) target.requestFocus();
         screen.animate().alpha(0f).setDuration(FADE_MS).withEndAction(()->{ if (!open) screen.setVisibility(View.GONE); }).start();
     }
 
@@ -138,13 +130,14 @@ class LauncherSettings {
     }
     /** Source picker: built-in Live TV, then the launchable apps; the current source is ticked and focused. */
     void pick(App from){
-        List<Choice> ch=new ArrayList<>(); ch.add(new Choice(from.pill, SRC_LIVE, SegBar.LIVE));
-        for (String[] ap: a.apps()) ch.add(new Choice(from.pill, ap[0], ap[2]));
-        String src=pillSrc(from.pill); Choice at=ch.get(0);
+        refreshPillSrc();
+        List<Choice> ch=new ArrayList<>(); ch.add(new Choice(SRC_LIVE, SegBar.LIVE));
+        for (String[] ap: a.apps()) { List<Object[]> guide=a.tv.guideItems(ap[0]); if(!guide.isEmpty()) ch.add(new Choice(ap[0], ap[2])); }
+        String src=pillSrc(); Choice at=ch.get(0);
         for (Choice c: ch) if (c.src.equals(src)){ at=c; break; }
         at.current=true; subRows.addAll(ch);
         LinearLayout list=new LinearLayout(a); list.setOrientation(LinearLayout.VERTICAL); addRows(list, subRows);
-        openSub(from, pillLabel(from.pill)+" App").addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
+        openSub(from, "Live TV App").addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
         at.requestFocus();
     }
     /** Rename field: the on-screen keyboard's Done/Enter saves (an empty name restores the default), Back cancels. */
@@ -160,7 +153,7 @@ class LauncherSettings {
         field.setSingleLine(true); field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         field.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(NAME_MAX)});
-        field.setHint(PILL_DEFAULT[from.pill]); field.setText(pillName(from.pill)); field.setSelection(field.length());
+        field.setHint(PILL_DEFAULT); field.setText(pillName()); field.setSelection(field.length());
         field.setTextColor(SettingsController.Row.FG_FOCUS); field.setHintTextColor(SettingsController.Row.VALUE);
         a.ts(field, SettingsController.Row.LABEL); field.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         field.setIncludeFontPadding(false); field.setGravity(Gravity.CENTER_VERTICAL); field.setMinHeight(0); field.setMinimumHeight(0);
@@ -168,12 +161,12 @@ class LauncherSettings {
         GradientDrawable bg=new GradientDrawable(); bg.setColor(Color.WHITE); bg.setCornerRadius(a.p(SettingsController.ROW_H)/2f); field.setBackground(bg);
         field.setOnEditorActionListener((v, id, ev)->{
             if (ev==null || ev.getAction()==KeyEvent.ACTION_DOWN){
-                a.prefs().edit().putString(pillKey(from.pill, NAME), field.getText().toString().trim()).apply();
+                a.prefs().edit().putString(PILL_NAME, field.getText().toString().trim()).apply();
                 closeSub();
             }
             return true;
         });
-        openSub(from, pillLabel(from.pill)+" Name").addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
+        openSub(from, "Live TV Name").addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
         a.searchDim.showKb(field);
     }
 
@@ -197,10 +190,10 @@ class LauncherSettings {
         /** Left/Right or Centre/Enter (k) on the focused row. */
         abstract void act(int k);
     }
-    /** v107: pill on/off toggle; its Name/Shows sub-rows follow it and appear only while it is on. Focus stays on the toggle when it is turned off. */
+    /** Live TV toggle; its Name/App sub-rows follow it and hide when it is turned off. */
     class PillToggle extends Flag {
-        final int pill; final List<Item> subs=new ArrayList<>();
-        PillToggle(int pill){ super(pillLabel(pill), pillKey(pill, ON), pill==0, null, null); this.pill=pill; }
+        final List<Item> subs=new ArrayList<>();
+        PillToggle(){ super("Live TV", PILL_ON, true, null, null); }
         @Override void act(int k){ super.act(k); syncSubs(); }
     }
     /** Boolean setting: a switch, or two named values (off/on) when given. */
@@ -212,31 +205,30 @@ class LauncherSettings {
     }
     /** Pill row that opens a sub-dialog on Centre; its value carries a › hint. */
     abstract class Link extends Item {
-        final int pill;
-        Link(int pill, String what){ super(what); this.pill=pill; }
+        Link(String what){ super(what); }
         abstract String text();
         abstract void open();
         @Override void act(int k){ if (ok(k)) open(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ drawRight(c, w, h, fo, fit(text(), w)+NEXT); }
     }
     class Name extends Link {
-        Name(int pill){ super(pill, "Name"); }
-        @Override String text(){ return pillName(pill); }
+        Name(){ super("Name"); }
+        @Override String text(){ return pillName(); }
         @Override void open(){ rename(this); }
     }
     class App extends Link {
         static final float ICON_GAP=5f;
-        App(int pill){ super(pill, "App"); }
-        @Override String text(){ return srcLabel(pillSrc(pill)); }
-        @Override protected void onDraw(Canvas c){ super.onDraw(c); android.graphics.drawable.Drawable d=srcIcon(pillSrc(pill)); if(d!=null){ String s=fit(text(), getWidth())+NEXT; int z=a.p(22), gap=a.p(ICON_GAP); float right=getWidth()-a.p(SettingsController.Row.PAD)-pt.measureText(s); int x=Math.round(right-gap-z), y=(getHeight()-z)/2; fitDrawable(d,x,y,z,z); d.draw(c); } }
+        App(){ super("App"); }
+        @Override String text(){ return srcLabel(pillSrc()); }
+        @Override protected void onDraw(Canvas c){ super.onDraw(c); android.graphics.drawable.Drawable d=srcIcon(pillSrc()); if(d!=null){ String s=fit(text(), getWidth())+NEXT; int z=a.p(22), gap=a.p(ICON_GAP); float right=getWidth()-a.p(SettingsController.Row.PAD)-pt.measureText(s); int x=Math.round(right-gap-z), y=(getHeight()-z)/2; fitDrawable(d,x,y,z,z); d.draw(c); } }
         void fitDrawable(android.graphics.drawable.Drawable d,int x,int y,int w,int h){ int iw=d.getIntrinsicWidth(), ih=d.getIntrinsicHeight(); if(iw<=0||ih<=0){d.setBounds(x,y,x+w,y+h);return;} float scale=Math.min(w/(float)iw,h/(float)ih); int dw=Math.round(iw*scale), dh=Math.round(ih*scale); int l=x+(w-dw)/2,t=y+(h-dh)/2; d.setBounds(l,t,l+dw,t+dh); }
         @Override void open(){ pick(this); }
     }
     /** Source picker row: Centre saves it for the pill and returns to the page. */
     class Choice extends Item {
-        final int pill; final String src; boolean current;
-        Choice(int pill, String src, String label){ super(label); this.pill=pill; this.src=src; leading=srcIcon(src); }
-        @Override void act(int k){ if (!ok(k)) return; a.prefs().edit().putString(pillKey(pill, SRC), src).apply(); closeSub(); }
+        final String src; boolean current;
+        Choice(String src, String label){ super(label); this.src=src; leading=srcIcon(src); }
+        @Override void act(int k){ if (!ok(k)) return; a.prefs().edit().putString(PILL_SRC, src).apply(); effectivePillSrc=src; closeSub(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ if (current) drawRight(c, w, h, fo, CHECK); }
     }
 }
