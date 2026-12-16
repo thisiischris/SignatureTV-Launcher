@@ -297,6 +297,14 @@ class LauncherSettings {
     /** White pill text field (Home Tab and folder names), rowH units tall: Done/Enter hands the trimmed text to save, Back cancels. */
     EditText nameField(String hint, String text, float rowH, Runnable cancel, java.util.function.Consumer<String> save){
         EditText f=new EditText(a){
+            @Override public boolean onKeyDown(int k, KeyEvent e){
+                if (k==KeyEvent.KEYCODE_DPAD_CENTER){ a.searchDim.showKb(this); return true; }
+                return super.onKeyDown(k, e);
+            }
+            @Override public boolean onKeyUp(int k, KeyEvent e){
+                if (k==KeyEvent.KEYCODE_DPAD_CENTER) return true;
+                return super.onKeyUp(k, e);
+            }
             /** Back before the keyboard sees it, so one press cancels instead of only hiding the keyboard. */
             @Override public boolean onKeyPreIme(int k, KeyEvent e){
                 if (k!=KeyEvent.KEYCODE_BACK) return super.onKeyPreIme(k, e);
