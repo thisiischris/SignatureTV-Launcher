@@ -42,8 +42,9 @@ MSG
   exit 1
 fi
 
-CONFIG=""
-[ -f "$ROOT/.gitleaks.toml" ] && CONFIG="--config=$ROOT/.gitleaks.toml"
+# Config flag kept in "$@" so a repo path with spaces stays a single argument.
+set --
+[ -f "$ROOT/.gitleaks.toml" ] && set -- "--config=$ROOT/.gitleaks.toml"
 
 FAILED=0
 # Each stdin line: <local ref> <local sha> <remote ref> <remote sha>
@@ -59,7 +60,7 @@ while read -r lref lsha rref rsha; do
   [ -z "$(git rev-list -n 1 $range)" ] && continue   # no new commits
   echo "secret-scan: scanning $lref -> $rref" >&2
   # shellcheck disable=SC2086
-  if ! "$GITLEAKS" git $CONFIG --redact --verbose --no-banner \
+  if ! "$GITLEAKS" git "$@" --redact --verbose --no-banner \
       --log-opts="$range" "$ROOT" </dev/null >&2; then
     FAILED=1
   fi
