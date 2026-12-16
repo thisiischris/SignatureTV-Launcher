@@ -16,6 +16,10 @@ A `pre-push` hook runs [gitleaks](https://github.com/gitleaks/gitleaks) **8.30.1
 
 `bash build.sh` builds and signs the APK `shieldhome.apk` with `shieldhome/key.jks` (password from `SHIELDHOME_KEYSTORE_PASS`). Pinned Maven libraries listed in `shieldhome/libs.txt` are verified by SHA-256, and R8 shrinks them into the app. `bash build.sh --install` also installs it on the Shield.
 
+### Dev build
+
+`bash build.sh --dev` builds `shieldhome-dev.apk`: package `com.signatureapps.signaturetv.dev`, label "Signature TV Dev", same signing key. It installs alongside the Play release for day-to-day testing. `build.sh` generates `shieldhome/out/genflags/BuildFlags.java`; only dev builds set `BuildFlags.DEV=true`, which makes the paid unlock owned and skips Play Billing. `--dev` cannot be combined with `--aab`.
+
 ### Play App Bundle (.aab)
 
 `bash build.sh --aab` builds the signed APK and then a signed, Play-ready Android App Bundle:

@@ -6,6 +6,8 @@
 #
 # Usage: bash build.sh [--install]      (--install: adb install -r to the Shield)
 #        bash build.sh --aab            (also builds a signed Play-ready App Bundle, see below)
+#        bash build.sh --dev            (dev copy: package com.signatureapps.signaturetv.dev, label "Signature TV Dev",
+#                                        unlock always owned, output shieldhome-dev.apk; installs alongside the release)
 #
 # Settings (all optional; defaults work in both environments):
 #   ANDROID_SDK               SDK root                     (default: ~/android-sdk)
@@ -26,6 +28,10 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$REPO/shieldhome"
 OUT_APK="$REPO/shieldhome.apk"
+DEV_OUT_APK="$REPO/shieldhome-dev.apk"
+DEV_PACKAGE=com.signatureapps.signaturetv.dev
+DEV_LABEL="Signature TV Dev"
+RELEASE_LABEL="Signature TV"
 SDK="${ANDROID_SDK:-$HOME/android-sdk}"
 B="$SDK/build-tools/36.0.0"
 P="$SDK/platforms/android-36/android.jar"
@@ -37,14 +43,22 @@ sha256() {
   else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
-AAB=0; INSTALL=0
+AAB=0; INSTALL=0; DEV=0
 for arg in "$@"; do
   case "$arg" in
     --aab) AAB=1 ;;
     --install) INSTALL=1 ;;
-    *) die "unknown option $arg (use --install or --aab)" ;;
+    --dev) DEV=1 ;;
+    *) die "unknown option $arg (use --install, --aab or --dev)" ;;
   esac
 done
+[ "$DEV" = 0 ] || [ "$AAB" = 0 ] || die "--dev cannot be combined with --aab"
+MANIFEST=AndroidManifest.xml
+DEV_ARGS=()
+if [ "$DEV" = 1 ]; then
+  OUT_APK="$DEV_OUT_APK"
+  DEV_ARGS=(--rename-manifest-package "$DEV_PACKAGE")
+fi
 
 # SDK tools are .exe/.bat on Windows and plain binaries on Linux.
 tool() {
@@ -79,7 +93,15 @@ fi
 export SHIELDHOME_KEYSTORE_PASS
 
 cd "$SRC"
-rm -rf out && mkdir -p out/cls out/dex out/lib
+rm -rf out && mkdir -p out/cls out/dex out/lib out/genflags
+# Build-time unlock flag: Unlock treats the paid unlock as owned only when DEV is true (dev builds).
+DEV_FLAG=false; [ "$DEV" = 0 ] || DEV_FLAG=true
+printf 'package com.chris.shieldhome;\nfinal class BuildFlags { static final boolean DEV=%s; }\n' "$DEV_FLAG" > out/genflags/BuildFlags.java
+if [ "$DEV" = 1 ]; then
+  MANIFEST=out/AndroidManifest.xml
+  sed "s/android:label=\"$RELEASE_LABEL\"/android:label=\"$DEV_LABEL\"/" AndroidManifest.xml > "$MANIFEST"
+  grep -q "android:label=\"$DEV_LABEL\"" "$MANIFEST" || die "could not set the dev app label"
+fi
 
 # Resolve pinned Maven artifacts, then unpack AARs and collect compile/resource inputs.
 LIB_JARS=(); LIB_RES_ARGS=(); EXTRA_PACKAGES=(); R8_RULES=()
@@ -121,12 +143,12 @@ tool aapt2 compile --dir res -o out/res.zip
 # Share this exact library-resource argument list between APK and bundle links.
 LINK_LIB_ARGS=("${LIB_RES_ARGS[@]}")
 EXTRA_ARGS=(); [ ${#EXTRA_PACKAGES[@]} -eq 0 ] || EXTRA_ARGS=(--extra-packages "$(IFS=:; echo "${EXTRA_PACKAGES[*]}")")
-tool aapt2 link -o out/base.apk -I "$P" --manifest AndroidManifest.xml out/res.zip "${LINK_LIB_ARGS[@]}" --auto-add-overlay --java out/gen --custom-package com.chris.shieldhome "${EXTRA_ARGS[@]}" --proguard out/aapt-rules.txt
+tool aapt2 link -o out/base.apk -I "$P" --manifest "$MANIFEST" out/res.zip "${LINK_LIB_ARGS[@]}" --auto-add-overlay --java out/gen --custom-package com.chris.shieldhome "${EXTRA_ARGS[@]}" "${DEV_ARGS[@]}" --proguard out/aapt-rules.txt
 
 # Compile; hide javac's obsolete-target noise but still fail on real errors.
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CP_SEP=';' ;; *) CP_SEP=':' ;; esac
 CP="$P"; for libjar in "${LIB_JARS[@]}"; do CP="$CP$CP_SEP$libjar"; done
-if ! javac -g:none -source 8 -target 8 -nowarn -cp "$CP" -d out/cls $(find src out/gen -name '*.java') > out/javac.log 2>&1; then
+if ! javac -g:none -source 8 -target 8 -nowarn -cp "$CP" -d out/cls $(find src out/gen out/genflags -name '*.java') > out/javac.log 2>&1; then
   cat out/javac.log >&2
   die "javac failed"
 fi
