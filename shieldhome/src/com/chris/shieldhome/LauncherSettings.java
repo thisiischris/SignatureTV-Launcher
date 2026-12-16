@@ -20,7 +20,7 @@ class LauncherSettings {
     static final String PILL_PREF="tab_pill%d_%s";
     /** Pill source for the built-in Live TV content; any other source is an app package, launched on Centre. */
     static final String SRC_LIVE="@live";
-    static final String[] PILL_DEFAULTS={SegBar.LIVE,"Pill 2","Pill 3"};
+    static final String[] PILL_DEFAULTS={SegBar.LIVE,"Tab 2","Tab 3"};
     static final int NAME_MAX=20;
     static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
     static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
@@ -82,7 +82,7 @@ class LauncherSettings {
         a.root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
     }
     void buildPages(){
-        Page general=new Page("General"), pills=new Page("Pills"), wallpaper=new Page("Wallpaper"), about=new Page("About");
+        Page general=new Page("General"), pills=new Page("Home Tabs"), wallpaper=new Page("Wallpaper"), about=new Page("About");
         general.rows.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
         general.rows.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         general.rows.add(new Flag("Show weather", PREF_WX, true, null, null));
@@ -138,7 +138,7 @@ class LauncherSettings {
     }
     String summary(Page p){
         if("General".equals(p.title)) return (clock24()?"24-hour":"12-hour")+" · "+(flag(PREF_TEMP_C,false)?"°C":"°F")+" · Weather "+(weatherOn()?"on":"off");
-        if("Pills".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<3;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
+        if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<3;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
         if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?"Wallpaper":"Off";
         android.content.pm.PackageInfo info=null; try{info=a.pm.getPackageInfo(a.getPackageName(),0);}catch(Exception ignored){} return info==null?"Version unavailable":"Version "+info.versionName+" ("+info.versionCode+")";
     }
@@ -302,7 +302,7 @@ class LauncherSettings {
     class PillToggle extends Flag {
         final int index;
         final List<Item> subs=new ArrayList<>();
-        PillToggle(int index){ super("Pill "+(index+1), pillKey(index,"on"), index==0, null, null); this.index=index; }
+        PillToggle(int index){ super("Tab "+(index+1), pillKey(index,"on"), index==0, null, null); this.index=index; }
         @Override void act(int k){ super.act(k); syncSubs(); }
     }
     class MenuFlag extends Item {
