@@ -14,6 +14,11 @@ class PillView extends View {
          *  FOCUS_LIFT shadow (the pill outline below gives the elevation a rounded shadow; PillView draws itself, so it has no background outline). */
         static final float FOCUS_SCALE=1.10f, FOCUS_LIFT=6f;
         static final int FOCUS_FILL=Color.WHITE, FG_DARK=Color.rgb(22,22,30), FG_LIGHT=Color.rgb(232,232,240);
+        /** v118: soft shadow under bare text (Plain status pill, hourly row) so it stays readable over artwork. */
+        static final float TEXT_SHADOW_R=3f, TEXT_SHADOW_DY=0.5f;
+        static final int TEXT_SHADOW=Color.argb(150,0,0,0);
+        /** v118: label size in units (the status pill follows Clock size); plain = label only, no fill or edge (Status style Plain). */
+        float labelSize=LABEL_SIZE; boolean plain;
         PillView(MainActivity activity, Context c, String l, int ic, boolean o){ super(c); this.activity=activity; label=l; icon=ic; on=o; setFocusable(true); setClickable(true);
             setOutlineProvider(new ViewOutlineProvider(){ @Override public void getOutline(View v, Outline out){ out.setRoundRect(0, 0, v.getWidth(), v.getHeight(), v.getHeight()/2f); } }); }
         boolean whiteFocus(){ return isFocused() && !on && icon!=2 && this!=activity.dimBar; }
@@ -23,7 +28,7 @@ class PillView extends View {
             labelPaint(); int w=Math.round(activity.p(SEARCH_PAD+SEARCH_ASST+SEARCH_GAP)+pt.measureText(label)+activity.p(SEARCH_PAD));
             setMeasuredDimension(w, getDefaultSize(getSuggestedMinimumHeight(), hs));
         }
-        void labelPaint(){ pt.setTextSize(activity.p(this==activity.heroBtn?14:icon==2?12.5f:LABEL_SIZE)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); }
+        void labelPaint(){ pt.setTextSize(activity.p(this==activity.heroBtn?14:icon==2?12.5f:labelSize)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); }
         // Use the focus state AFTER super: super runs the focus listener, and Search's listener (expandSearch) hands focus to speak/type right away,
         // nesting an onFocusChanged(false) inside this call; acting on the stale `f` re-applied the focused shadow/scale to an unfocused pill.
         @Override protected void onFocusChanged(boolean gained, int d, Rect r){ super.onFocusChanged(gained,d,r); if (this==activity.heroBtn) return; boolean f=isFocused(); animate().scaleX(f?FOCUS_SCALE:1f).scaleY(f?FOCUS_SCALE:1f).setDuration(160).setInterpolator(activity.focusInterpolator).start(); setElevation(f?activity.p(FOCUS_LIFT):0); invalidate(); }
@@ -36,8 +41,8 @@ class PillView extends View {
             else if (on) pt.setColor(fo?Color.WHITE:Color.rgb(229,227,228));
             else if (whiteFocus()) pt.setColor(FOCUS_FILL);
             else pt.setColor(fo?activity.theme.surfaceFocus():activity.theme.surface());
-            c.drawRoundRect(0,0,w,hh,r,r,pt);
-            if (!on && icon!=2 && !whiteFocus()){ pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(1); pt.setColor(Color.argb(40,255,255,255)); c.drawRoundRect(.5f,.5f,w-.5f,hh-.5f,r,r,pt); }
+            if (!plain) c.drawRoundRect(0,0,w,hh,r,r,pt);
+            if (!plain && !on && icon!=2 && !whiteFocus()){ pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(1); pt.setColor(Color.argb(40,255,255,255)); c.drawRoundRect(.5f,.5f,w-.5f,hh-.5f,r,r,pt); }
             int fg = (icon==2||on||whiteFocus()) ? FG_DARK : FG_LIGHT;
             if (this==activity.dimBar){
                 pt.setStyle(Paint.Style.FILL); pt.setTextSize(activity.p(12)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
@@ -108,6 +113,8 @@ class PillView extends View {
                 return;
             }
             if (icon==4) pt.setTextAlign(Paint.Align.CENTER); else pt.setTextAlign(Paint.Align.LEFT);
+            if (plain) pt.setShadowLayer(activity.p(TEXT_SHADOW_R), 0, activity.p(TEXT_SHADOW_DY), TEXT_SHADOW);
             if (label.length()>0) c.drawText(label, icon==4? w/2f : activity.p(icon==2?24:icon==3?SEARCH_PAD+SEARCH_ASST+SEARCH_GAP:43), cy-(fm.ascent+fm.descent)/2, pt);
+            if (plain) pt.clearShadowLayer();
         }
     }

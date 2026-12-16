@@ -10,6 +10,10 @@ class NetData {
             MET_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%s&lon=%s", MET_UA = "SignatureTV/99 https://github.com/thisiischris/SignatureTV-Launcher";
     static final int CONNECT_MS = 6000, READ_MS = 8000;
     static final long LOC_TTL_MS = 24 * 3600 * 1000L;
+    /** v118: the next HOURLY_COUNT hourly entries after the current one, "epochMillis:tempF:code:day;..." (MainActivity.showHourly). */
+    static final String WX_HOURLY = "wx_hourly";
+    static final int HOURLY_COUNT = 5;
+    static final long HOUR_MS = 3600 * 1000L;
     final Map<String, String> httpCache = new java.util.concurrent.ConcurrentHashMap<>();
     static final String[][] WEB_APPS = {{"Netflix","com.netflix.ninja"},{"Hulu","com.hulu.livingroomplus"},{"Disney+","com.disney.disneyplus"},{"Prime Video","com.amazon.amazonvideo.livingroom"},{"Amazon","com.amazon.amazonvideo.livingroom"},{"HBO Max","com.wbd.stream"},{"Max","com.wbd.stream"},{"Crunchyroll","com.crunchyroll.crunchyroid"},{"STARZ","com.bydeluxe.d3.android.program.starz"},{"Starz","com.bydeluxe.d3.android.program.starz"},{"Paramount+","com.cbs.ott"},{"Peacock","com.peacocktv.peacockandroid"},{"Apple TV+","com.apple.atve.androidtv.appletv"}};
 
@@ -157,17 +161,24 @@ class NetData {
                 SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
                 iso.setTimeZone(TimeZone.getTimeZone("UTC"));
                 String now = iso.format(new Date());
-                org.json.JSONObject d = ts.getJSONObject(0).getJSONObject("data");
-                for (int i = 1; i < ts.length() && ts.getJSONObject(i).getString("time").compareTo(now) <= 0; i++) d = ts.getJSONObject(i).getJSONObject("data");
-                String sym = "";
-                for (String k : new String[]{"next_1_hours", "next_6_hours", "next_12_hours"}) {
-                    org.json.JSONObject s = d.optJSONObject(k);
-                    s = s == null ? null : s.optJSONObject("summary");
-                    if (s != null && s.has("symbol_code")) { sym = s.getString("symbol_code"); break; }
+                int cur = 0;
+                while (cur + 1 < ts.length() && ts.getJSONObject(cur + 1).getString("time").compareTo(now) <= 0) cur++;
+                org.json.JSONObject d = ts.getJSONObject(cur).getJSONObject("data");
+                String sym = symbol(d, "next_1_hours", "next_6_hours", "next_12_hours");
+                int code = code(sym);
+                // Entries after cur start in the future; MET turns 6-hourly after about 2 days, so stop at the first gap over an hour.
+                StringBuilder hourly = new StringBuilder();
+                long prev = iso.parse(ts.getJSONObject(cur).getString("time")).getTime();
+                for (int i = cur + 1, n = 0; i < ts.length() && n < HOURLY_COUNT; i++, n++) {
+                    org.json.JSONObject e = ts.getJSONObject(i), ed = e.getJSONObject("data");
+                    long t = iso.parse(e.getString("time")).getTime();
+                    String hs = symbol(ed, "next_1_hours");
+                    if (t - prev > HOUR_MS || hs.isEmpty()) break;
+                    prev = t;
+                    if (hourly.length() > 0) hourly.append(';');
+                    hourly.append(t).append(':').append(fahrenheit(ed)).append(':').append(code(hs)).append(':').append(day(hs));
                 }
-                int us = sym.indexOf('_'), code = wmo(us < 0 ? sym : sym.substring(0, us));
-                double c = d.getJSONObject("instant").getJSONObject("details").getDouble("air_temperature");
-                p.edit().putInt("wx_t", (int) Math.round(c * 9 / 5 + 32)).putInt("wx_code", code).putInt("wx_day", sym.endsWith("_night") ? 0 : 1).putString("wx_city", city).putLong("wx_at", System.currentTimeMillis()).apply();
+                p.edit().putInt("wx_t", fahrenheit(d)).putInt("wx_code", code).putInt("wx_day", day(sym)).putString(WX_HOURLY, hourly.toString()).putString("wx_city", city).putLong("wx_at", System.currentTimeMillis()).apply();
                 android.util.Log.i("ShieldHome", "weather ok code=" + code + " sym=" + sym);
                 a.h.post(() -> { if (g == a.dataGen) a.showWeather(); });
             } catch (Exception e) { android.util.Log.w("ShieldHome", "weather " + e); }
@@ -200,7 +211,21 @@ class NetData {
         return body;
     }
 
-    /** MET symbol_code (suffix stripped) to the WMO code MainActivity.showWeather maps to an icon. */
+    /** symbol_code of the first period in keys that has one (e.g. next_1_hours), or "". */
+    static String symbol(org.json.JSONObject d, String... keys) throws org.json.JSONException {
+        for (String k : keys) {
+            org.json.JSONObject s = d.optJSONObject(k);
+            s = s == null ? null : s.optJSONObject("summary");
+            if (s != null && s.has("symbol_code")) return s.getString("symbol_code");
+        }
+        return "";
+    }
+    static int code(String sym) { int us = sym.indexOf('_'); return wmo(us < 0 ? sym : sym.substring(0, us)); }
+    static int day(String sym) { return sym.endsWith("_night") ? 0 : 1; }
+    /** Entry air temperature in °F (wx_t and wx_hourly are stored in °F). */
+    static int fahrenheit(org.json.JSONObject d) throws org.json.JSONException { return (int) Math.round(d.getJSONObject("instant").getJSONObject("details").getDouble("air_temperature") * 9 / 5 + 32); }
+
+    /** MET symbol_code (suffix stripped) to the WMO code MainActivity.wxIcon maps to an icon. */
     static int wmo(String s) {
         if (s.contains("thunder")) return 95;
         if (s.contains("sleet")) return 66;

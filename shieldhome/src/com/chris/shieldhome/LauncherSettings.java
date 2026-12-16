@@ -24,6 +24,10 @@ class LauncherSettings {
     static final int NAME_MAX=20;
     static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
     static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
+    /** v118 status group: Clock size and Status style (int indexes into CLOCK_SIZES / STATUS_STYLES, 0 = today's pill) and the hourly forecast row. */
+    static final String PREF_CLOCK_SIZE="clock_size", PREF_STATUS_STYLE="status_style", PREF_HOURLY_ON="hourly_on";
+    static final String[] CLOCK_SIZES={"Normal","Large"}, STATUS_STYLES={"Pill","Plain"};
+    static final int STATUS_PLAIN=1;
     static final float W=300f, TITLE=13f, TITLE_H=34f;
     static final float HEADER_H=76f, HEADER_PAD=22f, HEADER_ICON=32f, HEADER_GAP=13f, HEADER_TITLE=18f, HEADER_SUBTITLE=9.5f;
     static final float CATEGORY_H=54f, SUMMARY_TEXT=8.5f, SUMMARY_GAP=2f, CATEGORY_HINT_W=36f;
@@ -54,6 +58,9 @@ class LauncherSettings {
     boolean flag(String key, boolean def){ return a.prefs().getBoolean(key, def); }
     boolean clock24(){ return flag(PREF_CLOCK_24, false); }
     boolean weatherOn(){ return flag(PREF_WX, true); }
+    int clockSize(){ return Theme.index(a.prefs().getInt(PREF_CLOCK_SIZE, 0), CLOCK_SIZES.length); }
+    boolean statusPlain(){ return a.prefs().getInt(PREF_STATUS_STYLE, 0)==STATUS_PLAIN; }
+    boolean hourlyOn(){ return flag(PREF_HOURLY_ON, false); }
     /** wx_t is stored in °F. */
     String temp(int f){ return flag(PREF_TEMP_C, false) ? Math.round((f-32)*5f/9f)+"°C" : f+"°F"; }
 
@@ -90,6 +97,9 @@ class LauncherSettings {
         general.rows.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         general.rows.add(new Flag("Show weather", PREF_WX, true, null, null));
         general.rows.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
+        general.rows.add(new Cycle("Clock size", PREF_CLOCK_SIZE, CLOCK_SIZES));
+        general.rows.add(new Cycle("Status style", PREF_STATUS_STYLE, STATUS_STYLES));
+        general.rows.add(new Flag("Hourly forecast", PREF_HOURLY_ON, false, null, null));
         appearance.rows.add(new Cycle("Theme", Theme.PREF_THEME, Theme.THEMES)); appearance.rows.add(new AccentCycle());
         for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); pills.rows.add(t); for(Item s:new Item[]{new Name(i),new App(i)}){s.sub=true;t.subs.add(s);pills.rows.add(s);} }
         wallpaper.rows.add(new MenuFlag("Featured", SettingsController.PREF_HERO)); wallpaper.rows.add(new MenuFlag("Wallpaper", SettingsController.PREF_WALL));
@@ -145,7 +155,11 @@ class LauncherSettings {
         Page(String title){this.title=title;content.setOrientation(LinearLayout.VERTICAL);content.setPadding(a.p(SettingsController.PANEL_PAD),0,a.p(SettingsController.PANEL_PAD),a.p(SettingsController.PANEL_PAD));}
     }
     String summary(Page p){
-        if("General".equals(p.title)) return (clock24()?"24-hour":"12-hour")+" · "+(flag(PREF_TEMP_C,false)?"°C":"°F")+" · Weather "+(weatherOn()?"on":"off");
+        if("General".equals(p.title)){
+            List<String> v=new ArrayList<>(Arrays.asList(clock24()?"24-hour":"12-hour", flag(PREF_TEMP_C,false)?"°C":"°F", "Weather "+(weatherOn()?"on":"off")));
+            if(clockSize()>0)v.add(CLOCK_SIZES[clockSize()]+" clock"); if(statusPlain())v.add(STATUS_STYLES[STATUS_PLAIN]+" status"); if(hourlyOn())v.add("Hourly");
+            return join(v);
+        }
         if("Appearance".equals(p.title)){ List<String> v=new ArrayList<>(); for(Item it:p.rows)v.add(((Cycle)it).current()); return join(v); }
         if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<3;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
         if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?"Wallpaper":"Off";

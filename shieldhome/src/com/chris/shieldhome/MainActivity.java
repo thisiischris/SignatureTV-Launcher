@@ -141,20 +141,36 @@ public class MainActivity extends Activity {
     void closeSearchField(){ searchDim.closeSearchField(); }
     void collapseSearch(){ searchDim.collapseSearch(); }
 
-    static final String CLOCK_12="h:mm a", CLOCK_24="H:mm";
+    static final String CLOCK_12="h:mm a", CLOCK_24="H:mm", HOUR_12="h a", HOUR_24="H:mm";
     void tick(){ showTime(); h.postDelayed(this::tick, 15000); }
     void showTime(){ timeLabel=new SimpleDateFormat(launcher.clock24()?CLOCK_24:CLOCK_12, Locale.US).format(new Date()); setStatus(); }
     /** Weather and time in one pill, separated by a middle dot; time alone until weather arrives or when weather is off in Launcher settings. */
     static final String STATUS_SEP="  \u00B7  ";
-    void setStatus(){ setPill(statusPill, wxLabel.isEmpty() || !launcher.weatherOn()?timeLabel:wxLabel+STATUS_SEP+timeLabel); }
+    void setStatus(){ setPill(statusPill, wxLabel.isEmpty() || !launcher.weatherOn()?timeLabel:wxLabel+STATUS_SEP+timeLabel); showHourly(); }
+    /** v118: hourly items ("1 PM \u2601\uFE0F 54\u00B0F") are separated by wide spaces, no dots, to stay quiet. */
+    static final String HOURLY_SEP="\u2003\u2003";
+    /** v118: the hourly row under the status pill (NetData.WX_HOURLY), only entries still ahead; hidden when off, when weather is off or without data. */
+    void showHourly(){
+        StringBuilder b=new StringBuilder();
+        if (launcher.hourlyOn() && launcher.weatherOn()){
+            SimpleDateFormat hf=new SimpleDateFormat(launcher.clock24()?HOUR_24:HOUR_12, Locale.US); long now=System.currentTimeMillis();
+            for (String e: prefs().getString(NetData.WX_HOURLY,"").split(";")){
+                String[] f=e.split(":"); if (f.length<4) continue;
+                long t=Long.parseLong(f[0]); if (t<=now) continue;
+                if (b.length()>0) b.append(HOURLY_SEP);
+                b.append(hf.format(new Date(t))).append(' ').append(wxIcon(Integer.parseInt(f[2]), "1".equals(f[3]))).append(' ').append(launcher.temp(Integer.parseInt(f[1])));
+            }
+        }
+        hourlyRow.setText(b); hourlyRow.setVisibility(b.length()>0?View.VISIBLE:View.GONE);
+    }
     /** v104: Launcher settings closed: re-apply the status pill and the tab bar. */
-    void applyLauncher(){ showTime(); showWeather(); applyTabs(); refreshCards(); if(homeGrid!=null) for(int i=0;i<homeGrid.getChildCount();i++) if(homeGrid.getChildAt(i) instanceof GlowFrame) ((GlowFrame)homeGrid.getChildAt(i)).updateHighlight(); if (theme.load(prefs())) applyTheme(); }
+    void applyLauncher(){ layout.applyStatus(); showTime(); showWeather(); applyTabs(); refreshCards(); if(homeGrid!=null) for(int i=0;i<homeGrid.getChildCount();i++) if(homeGrid.getChildAt(i) instanceof GlowFrame) ((GlowFrame)homeGrid.getChildAt(i)).updateHighlight(); if (theme.load(prefs())) applyTheme(); }
     /** v117: theme/accent changed: recolour the background tint, search field and settings panel, then redraw every view (they read Theme while drawing). */
     void applyTheme(){ layout.applyTheme(); launcher.applyTheme(); invalidateTree(root); }
     static void invalidateTree(View v){ v.invalidate(); if (v instanceof ViewGroup) for (int i=0;i<((ViewGroup)v).getChildCount();i++) invalidateTree(((ViewGroup)v).getChildAt(i)); }
     int pillTextW(PillView v, String s){
-        boolean cta=v==heroBtn; Paint pt=new Paint(); pt.setTextSize(p(cta?14:12)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        float extra=cta?p(39):p(24);
+        boolean cta=v==heroBtn; Paint pt=new Paint(); pt.setTextSize(p(cta?14:v.labelSize)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        float extra=cta?p(39):p(2*v.labelSize); // side padding = text size (12u at Normal, as before)
         if (cta && ("Play Now".equals(s) || "More Info".equals(s))) extra += (-pt.getFontMetrics().ascent)*0.78f + p(10);
         return Math.max(p(cta?34:28), Math.round(pt.measureText(s)+extra));
     }
@@ -366,7 +382,7 @@ public class MainActivity extends Activity {
     // ---------- v6: quick settings, featured toggle, dimmer, weather ----------
     PillView searchV, speakV, typeV; LinearLayout searchSplit; EditText searchField; TextView heroLabel;
     SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher; final Theme theme=new Theme();
-    PillView gear, topSettings, dimBar, heroBtn, statusPill; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim, settingsReturnView; HeroDots heroDots;
+    PillView gear, topSettings, dimBar, heroBtn, statusPill; TextView hourlyRow; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim, settingsReturnView; HeroDots heroDots;
     float dimFill;
     int dimPct(){ return searchDim.dimPct(); }
     void setDimPct(int pct){ searchDim.setDimPct(pct); }
@@ -386,18 +402,19 @@ public class MainActivity extends Activity {
     }
     void showWeather(){
         if (!prefs().contains("wx_at")) return;
-        int code=prefs().getInt("wx_code",0); boolean day=prefs().getInt("wx_day",1)==1;
-        String ic;
-        if (code==0) ic=day?"\u2600\uFE0F":"\uD83C\uDF19";
-        else if (code<=2) ic=day?"\uD83C\uDF24\uFE0F":"\u2601\uFE0F";
-        else if (code==3) ic="\u2601\uFE0F";
-        else if (code==45||code==48) ic="\uD83C\uDF2B\uFE0F";
-        else if (code>=51&&code<=57) ic="\uD83C\uDF26\uFE0F";
-        else if (code>=61&&code<=67) ic="\uD83C\uDF27\uFE0F";
-        else if (code>=71&&code<=77) ic="\u2744\uFE0F";
-        else if (code>=80&&code<=82) ic="\uD83C\uDF26\uFE0F";
-        else if (code==85||code==86) ic="\uD83C\uDF28\uFE0F";
-        else ic="\u26C8\uFE0F";
-        wxLabel=ic+" "+launcher.temp(prefs().getInt("wx_t",0)); setStatus();
+        wxLabel=wxIcon(prefs().getInt("wx_code",0), prefs().getInt("wx_day",1)==1)+" "+launcher.temp(prefs().getInt("wx_t",0)); setStatus();
+    }
+    /** WMO weather code (NetData.wmo) to the emoji in the status pill and the hourly row. */
+    static String wxIcon(int code, boolean day){
+        if (code==0) return day?"\u2600\uFE0F":"\uD83C\uDF19";
+        if (code<=2) return day?"\uD83C\uDF24\uFE0F":"\u2601\uFE0F";
+        if (code==3) return "\u2601\uFE0F";
+        if (code==45||code==48) return "\uD83C\uDF2B\uFE0F";
+        if (code>=51&&code<=57) return "\uD83C\uDF26\uFE0F";
+        if (code>=61&&code<=67) return "\uD83C\uDF27\uFE0F";
+        if (code>=71&&code<=77) return "\u2744\uFE0F";
+        if (code>=80&&code<=82) return "\uD83C\uDF26\uFE0F";
+        if (code==85||code==86) return "\uD83C\uDF28\uFE0F";
+        return "\u26C8\uFE0F";
     }
 }

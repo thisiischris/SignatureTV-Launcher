@@ -7,13 +7,27 @@ import android.widget.*;
 
 class HomeLayout {
     final MainActivity a;
-    /** Status pill (weather · time): same 28u height as the top-bar pills; STATUS_MIN_W holds the time before the first label measure. */
-    static final float STATUS_H=28, STATUS_MIN_W=88;
+    /** Status pill (weather · time), per Clock size (Normal, Large): height and text size; Normal matches the 28u top-bar pills. Side padding equals the text size.
+     *  STATUS_MIN_W holds the time before the first label measure; the pill is anchored at the top right by STATUS_TOP / STATUS_RIGHT. */
+    static final float[] STATUS_H={28,34}, STATUS_TEXT={PillView.LABEL_SIZE,15};
+    static final float STATUS_MIN_W=88, STATUS_TOP=17, STATUS_RIGHT=46;
+    /** v118: hourly forecast row under the status pill: gap below the pill, text size per Clock size, quiet colour; right-aligned with the pill text. */
+    static final float HOURLY_GAP=5;
+    static final float[] HOURLY_TEXT={9.5f,11};
+    static final int HOURLY_COLOR=Color.argb(190,232,232,240);
     /** v117: theme tint layered over the plain background (R.drawable.bg), behind all content; transparent for Signature. */
     final ColorDrawable bgTint=new ColorDrawable(Color.TRANSPARENT);
     GradientDrawable fieldBg;
     HomeLayout(MainActivity a) { this.a = a; }
     void applyTheme(){ bgTint.setColor(a.theme.bgTint()); fieldBg.setColor(a.theme.surfaceFocus()); }
+    /** v118: Clock size and Status style, applied live; the pill width follows its label in setPill (showTime runs after this). */
+    void applyStatus(){
+        int s=a.launcher.clockSize();
+        a.statusPill.plain=a.launcher.statusPlain(); a.statusPill.labelSize=STATUS_TEXT[s];
+        ViewGroup.LayoutParams lp=a.statusPill.getLayoutParams(); lp.height=a.p(STATUS_H[s]); a.statusPill.setLayoutParams(lp); a.statusPill.invalidate();
+        a.ts(a.hourlyRow, HOURLY_TEXT[s]);
+        LinearLayout.LayoutParams hl=(LinearLayout.LayoutParams)a.hourlyRow.getLayoutParams(); hl.rightMargin=a.p(STATUS_TEXT[s]); a.hourlyRow.setLayoutParams(hl);
+    }
     void place(View v, float x, float y, float w, float hh){ FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w<0?-2:a.p(w), hh<0?-2:a.p(hh)); lp.leftMargin=a.p(x); lp.topMargin=a.p(y); a.root.addView(v, lp); }
     void build() {
         a.root = new FrameLayout(a);
@@ -21,9 +35,16 @@ class HomeLayout {
         a.root.setClipChildren(false);
 
         // v83: weather + time share one pill ("icon temp · time"), width wraps the label via setPill
+        // v118: a right-aligned column holds the pill and the hourly row under it; a.clk (fades and slides with the top bar) is the column
         a.statusPill = new PillView(a, a, "", 4, false); a.statusPill.setFocusable(false); a.statusPill.setClickable(false);
-        a.clk = a.statusPill;
-        a.root.addView(a.clk, a.lp(a.p(STATUS_MIN_W), a.p(STATUS_H), Gravity.TOP|Gravity.END, 0, a.p(17), a.p(46), 0));
+        a.hourlyRow = a.text("", HOURLY_TEXT[0], HOURLY_COLOR, "sans-serif"); a.hourlyRow.setSingleLine(true); a.hourlyRow.setVisibility(View.GONE);
+        a.hourlyRow.setShadowLayer(a.p(PillView.TEXT_SHADOW_R), 0, a.p(PillView.TEXT_SHADOW_DY), PillView.TEXT_SHADOW);
+        LinearLayout status = new LinearLayout(a); status.setOrientation(LinearLayout.VERTICAL); status.setGravity(Gravity.END); status.setClipChildren(false);
+        status.addView(a.statusPill, new LinearLayout.LayoutParams(a.p(STATUS_MIN_W), a.p(STATUS_H[0])));
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2); hl.topMargin = a.p(HOURLY_GAP); status.addView(a.hourlyRow, hl);
+        a.clk = status;
+        a.root.addView(a.clk, a.lp(-2, -2, Gravity.TOP|Gravity.END, 0, a.p(STATUS_TOP), a.p(STATUS_RIGHT), 0));
+        applyStatus();
 
         // Quick settings a.gear + inline options
         a.gear = new PillView(a, a, "", 5, false); a.gear.setId(View.generateViewId());
