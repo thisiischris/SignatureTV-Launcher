@@ -3,6 +3,7 @@ package com.chris.shieldhome;
 import android.content.ComponentName;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -29,13 +30,18 @@ class FolderController {
     static final int CELL_FILL=Color.argb(26,255,255,255);
     /** Open folder: up to COLS tiles per row, MAX_ROWS rows visible before it scrolls; PAD (units) leaves room for the focus scale and halo. */
     static final int COLS=4, MAX_ROWS=3;
-    static final float PAD=30f, TITLE=13f, TITLE_H=30f, OPEN_SCALE=0.92f;
+    static final float PANEL_W=880f, PANEL_H=506f, PANEL_CORNER=22f, GRID_PAD=40f, GRID_HG=36f, GRID_VG=32f, TITLE=22f, TITLE_H=58f, FOCUS_MARGIN=24f, OPEN_SCALE=0.92f;
     static final long OPEN_MS=200, CLOSE_MS=140;
     final MainActivity a;
     /** Installed apps of each shown folder (id -> apps, folder_ids order), refreshed by entries(). */
     final Map<String,List<String[]>> contents=new LinkedHashMap<>();
     /** Open folder overlay (scrim) and its parts; null when closed. */
     String openId; FrameLayout overlay; TextView title; ScrollView scroll; GridLayout appGrid;
+    static class FolderScroll extends ScrollView {
+        final int margin;
+        FolderScroll(MainActivity a, int margin){ super(a); this.margin=margin; }
+        @Override protected int computeScrollDeltaToGetChildRectOnScreen(Rect r){ r.top-=margin; r.bottom+=margin; return super.computeScrollDeltaToGetChildRectOnScreen(r); }
+    }
     FolderController(MainActivity a){ this.a=a; }
 
     static boolean isFolder(String[] e){ return e[1]==null; }
@@ -203,15 +209,18 @@ class FolderController {
         a.focus.remember();
         openId=id;
         overlay=new FrameLayout(a); overlay.setBackgroundColor(AppGridController.DIM);
-        LinearLayout panel=a.grid.menuPanel();
+        LinearLayout panel=new LinearLayout(a); panel.setOrientation(LinearLayout.VERTICAL); panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setClipChildren(false); panel.setClipToPadding(false);
+        GradientDrawable bg=new GradientDrawable(); bg.setColor(a.theme.panelFill()); bg.setCornerRadius(a.p(PANEL_CORNER)); bg.setStroke(Math.max(1,a.p(1)), AppGridController.MENU_EDGE); panel.setBackground(bg); panel.setElevation(a.p(18));
         title=a.text("", TITLE, Color.WHITE, "sans-serif"); title.setGravity(Gravity.CENTER); title.setSingleLine(); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         panel.addView(title, new LinearLayout.LayoutParams(-1, a.p(TITLE_H)));
-        scroll=new ScrollView(a); scroll.setVerticalScrollBarEnabled(false); scroll.setClipToPadding(false);
-        appGrid=new GridLayout(a); appGrid.setClipChildren(false);
-        int pd=a.p(PAD); scroll.setPadding(pd,pd,pd,Math.max(0,pd-a.p(MainActivity.APP_ROW_GAP)));
-        scroll.addView(appGrid);
-        panel.addView(scroll, new LinearLayout.LayoutParams(-2, -2));
-        overlay.addView(panel, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        scroll=new FolderScroll(a, a.p(FOCUS_MARGIN)); scroll.setVerticalScrollBarEnabled(false); scroll.setClipToPadding(false); scroll.setClipChildren(true);
+        appGrid=new GridLayout(a); appGrid.setClipChildren(false); appGrid.setClipToPadding(false);
+        int pd=a.p(GRID_PAD); appGrid.setPadding(pd,pd,pd,pd);
+        scroll.addView(appGrid, new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL|Gravity.TOP));
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        overlay.setClipChildren(false); overlay.setClipToPadding(false);
+        overlay.addView(panel, new FrameLayout.LayoutParams(a.p(PANEL_W), a.p(PANEL_H), Gravity.CENTER));
         a.root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
         a.grid.lockBehind();
         fill(0);
@@ -227,8 +236,14 @@ class FolderController {
         appGrid.removeAllViews();
         int cols=Math.min(COLS, in.size()), rows=(in.size()+cols-1)/cols;
         appGrid.setColumnCount(cols);
-        for (int i=0;i<in.size();i++) appGrid.addView(appTile(in.get(i)), a.grid.gridLp(i, cols));
-        ViewGroup.LayoutParams lp=scroll.getLayoutParams(); lp.height=Math.min(rows, MAX_ROWS)*a.grid.rowH()+scroll.getPaddingTop()+scroll.getPaddingBottom(); scroll.setLayoutParams(lp);
+        for (int i=0;i<in.size();i++){
+            GridLayout.LayoutParams gl=new GridLayout.LayoutParams(); gl.width=a.p(MainActivity.APP_W); gl.height=a.p(MainActivity.APP_H);
+            gl.rightMargin=i%cols==cols-1?0:a.p(GRID_HG); gl.bottomMargin=i/cols==rows-1?0:a.p(GRID_VG);
+            appGrid.addView(appTile(in.get(i)), gl);
+        }
+        appGrid.setRowCount(rows);
+        FrameLayout.LayoutParams gridLp=(FrameLayout.LayoutParams)appGrid.getLayoutParams();
+        gridLp.gravity=Gravity.CENTER_HORIZONTAL|(rows<=MAX_ROWS?Gravity.CENTER_VERTICAL:Gravity.TOP); appGrid.setLayoutParams(gridLp);
         if (a.appMenu==null){ final View t=appGrid.getChildAt(Math.min(ix, in.size()-1)); t.requestFocus(); a.h.post(()->{ if (t.getParent()==appGrid && a.appMenu==null) t.requestFocus(); }); }
     }
     /** After a grid rebuild: keep an open folder in step with the model. */

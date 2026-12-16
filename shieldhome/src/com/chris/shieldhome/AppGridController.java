@@ -26,8 +26,20 @@ class AppGridController {
     static final int MENU_FILL=Color.argb(235,28,28,32), MENU_EDGE=Color.argb(51,255,255,255), MENU_FOCUS=Color.argb(240,255,255,255), MENU_FOCUS_FG=Color.rgb(22,22,30), MENU_DANGER=Color.rgb(224,112,112), MENU_OFF=Color.argb(80,255,255,255);
     /** Scrim behind the edit-mode grid and an open folder. */
     static final int DIM=Color.argb(150,4,4,10);
+    static final float DROP_FOLDER_SCALE=1.08f;
     final MainActivity a;
     AppGridController(MainActivity a) { this.a = a; }
+    int dropFolderIdx=-1;
+    void clearDropFolder(){
+        if (dropFolderIdx>=0 && this.a.tiles!=null && dropFolderIdx<this.a.tiles.length){ View v=this.a.tiles[dropFolderIdx]; v.animate().scaleX(1f).scaleY(1f).setDuration(120).start(); if (v instanceof GlowFrame){ GlowFrame g=(GlowFrame)v; g.glow=0f; g.syncHalo(); } }
+        dropFolderIdx=-1;
+    }
+    void updateDropFolder(int from){
+        clearDropFolder();
+        if (this.a.tiles==null || from<0 || from>=this.a.fullOrder.size() || this.a.dragIdx<0 || this.a.dragIdx>=this.a.fullOrder.size() || FolderController.isFolder(this.a.fullOrder.get(this.a.dragIdx))) return;
+        if (FolderController.isFolder(this.a.fullOrder.get(from))) dropFolderIdx=from;
+        if (dropFolderIdx>=0){ View v=this.a.tiles[dropFolderIdx]; v.animate().scaleX(DROP_FOLDER_SCALE).scaleY(DROP_FOLDER_SCALE).setDuration(120).start(); if (v instanceof GlowFrame){ GlowFrame g=(GlowFrame)v; g.glow=1f; g.syncHalo(); } }
+    }
 
     View[] slideViews(){ return new View[]{this.a.clk, this.a.gear, this.a.topSettings, this.a.searchV, this.a.searchSplit, this.a.searchField, this.a.dimBar, this.a.heroG, this.a.tabBar, this.a.cardWrap, this.a.homeGrid}; }
     void setDrawer(boolean on){ boolean edge=this.a.drawerOpen!=on; this.a.drawerOpen=on; this.slideHome(edge); }
@@ -171,8 +183,9 @@ class AppGridController {
             boolean ok = k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_NUMPAD_ENTER;
             if (v==this.a.dragV){
                 if (e.getAction()!=KeyEvent.ACTION_DOWN) return dpad||ok;
-                if (ok){ if (e.getRepeatCount()==0) drop(ix); return true; }
+                if (ok){ if (e.getRepeatCount()==0){ if (dropFolderIdx>=0) dropIntoFolder(ix); else drop(ix); } return true; }
                 if (k==KeyEvent.KEYCODE_BACK){ drop(ix); return true; }
+                clearDropFolder();
                 int to = k==KeyEvent.KEYCODE_DPAD_LEFT? ix-1 : k==KeyEvent.KEYCODE_DPAD_RIGHT? ix+1 : k==KeyEvent.KEYCODE_DPAD_UP? ix-6 : k==KeyEvent.KEYCODE_DPAD_DOWN? ix+6 : -99;
                 if (to==-99) return false;
                 if (to>=0 && to<this.a.fullOrder.size()) moveDrag(ix, to);
@@ -281,9 +294,24 @@ class AppGridController {
         this.a.dragIdx=to; this.a.dragV=tmp;
         if (to>=6 && !this.a.drawerOpen) setDrawer(true);
         else if (to<6 && from>=6 && this.a.drawerOpen) setDrawer(false);
-        retarget(from); retarget(to); kickGlide();
+        retarget(from); retarget(to); kickGlide(); updateDropFolder(from);
+    }
+    void dropIntoFolder(int appIndex){
+        int folderIndex=dropFolderIdx;
+        if (this.a.tiles==null || appIndex<0 || appIndex>=this.a.fullOrder.size() || folderIndex<0 || folderIndex>=this.a.fullOrder.size()) return;
+        String[] app=this.a.fullOrder.get(appIndex), folder=this.a.fullOrder.get(folderIndex);
+        if (FolderController.isFolder(app) || !FolderController.isFolder(folder)) return;
+        String tag=folder[0];
+        this.a.fullOrder.remove(appIndex); View[] next=new View[this.a.tiles.length-1];
+        for (int i=0,j=0;i<this.a.tiles.length;i++) if (i!=appIndex) next[j++]=this.a.tiles[i];
+        this.a.tiles=next;
+        this.a.folders.moveTo(FolderController.id(folder), FolderController.key(app));
+        drop(folderIndex-(appIndex<folderIndex?1:0));
+        this.a.homeBindSig="";
+        this.a.focus.savedKey=tag; buildHomeGrid(); this.a.focus.restoreNow();
     }
     void drop(int i){
+        clearDropFolder();
         View keep=this.a.tiles!=null && i>=0 && i<this.a.tiles.length? this.a.tiles[i] : (this.a.homeGrid!=null && i>=0 && i<this.a.homeGrid.getChildCount()? this.a.homeGrid.getChildAt(i):null);
         this.a.dragV=null; this.a.dragIdx=-1; this.a.editMode=false; this.a.folders.saveOrder(this.a.fullOrder); markHomeSig();
         commitTiles(); setEditDim(false);

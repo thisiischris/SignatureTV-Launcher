@@ -446,7 +446,7 @@ class LauncherSettings {
     class Choice extends Item {
         final String src; boolean current;
         Choice(String src, String label){ super(label); this.src=src; leading=srcIcon(src); }
-        @Override void act(int k){ if (!ok(k)) return; int index=((App)subFrom).index; a.prefs().edit().putString(pillKey(index,"src"), src).apply(); effectivePillSrc[index]=src; applyLive(); closeSub(); }
+        @Override void act(int k){ if (!ok(k)) return; int index=((App)subFrom).index; String name=SRC_LIVE.equals(src)?"":label; a.prefs().edit().putString(pillKey(index,"src"), src).putString(pillKey(index,"name"), name).apply(); effectivePillSrc[index]=src; applyLive(); closeSub(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ if (current) drawRight(c, w, h, fo, CHECK); }
     }
 }
