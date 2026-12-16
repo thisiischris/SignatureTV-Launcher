@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Builds and signs Shield Home (shieldhome/) into ./shieldhome.apk (or ./signaturetv-play.apk with --play).
+# Builds and signs Shield Home (shieldhome/) into ./shieldhome.apk.
 #
 # SHARED SCRIPT: runs unchanged in Grok's Linux sandbox AND on Windows (Git Bash).
 # Keep it portable: no hardcoded /workspace paths, no `zip`, call SDK tools via `tool`.
 #
-# Usage: bash build.sh [--play] [--install]   (flags in any order)
-#   (default)  sideload build                    -> ./shieldhome.apk
-#   --play     Google Play build                 -> ./signaturetv-play.apk
-#   --install  adb install -r the built APK to the Shield
+# Usage: bash build.sh [--install]      (--install: adb install -r to the Shield)
 #
 # Settings (all optional; defaults work in both environments):
 #   ANDROID_SDK               SDK root                     (default: ~/android-sdk)
@@ -19,21 +16,12 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$REPO/shieldhome"
+OUT_APK="$REPO/shieldhome.apk"
 SDK="${ANDROID_SDK:-$HOME/android-sdk}"
 B="$SDK/build-tools/36.0.0"
 P="$SDK/platforms/android-36/android.jar"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
-
-PLAY=0; INSTALL=0
-for arg in "$@"; do
-  case "$arg" in
-    --play)    PLAY=1 ;;
-    --install) INSTALL=1 ;;
-    *)         die "unknown argument: $arg (usage: bash build.sh [--play] [--install])" ;;
-  esac
-done
-if [ "$PLAY" = 1 ]; then OUT_APK="$REPO/signaturetv-play.apk"; else OUT_APK="$REPO/shieldhome.apk"; fi
 
 # SDK tools are .exe/.bat on Windows and plain binaries on Linux.
 tool() {
@@ -90,7 +78,7 @@ tool zipalign -f 4 out/u.apk out/a.apk
 tool apksigner sign --ks "$KS" --ks-pass env:SHIELDHOME_KEYSTORE_PASS --out "$OUT_APK" out/a.apk
 ls -la "$OUT_APK"
 
-if [ "$INSTALL" = 1 ]; then
+if [ "${1:-}" = "--install" ]; then
   ADB="$(command -v adb || true)"
   [ -n "$ADB" ] || ADB="$HOME/platform-tools/adb"
   ADDR="${SHIELD_ADDR:-192.168.0.155:5555}"
