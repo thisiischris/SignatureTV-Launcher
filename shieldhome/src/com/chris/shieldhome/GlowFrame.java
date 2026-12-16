@@ -9,15 +9,16 @@ import android.widget.*;
 class GlowFrame extends FrameLayout {
         /** v87: colour halo on focus, tinted from the tile's own content: peak alpha, sample size for the colour read, vertical nudge (units). */
         static final int HALO_ALPHA=105, SAMPLE_W=32, SAMPLE_H=18; static final float HALO_DY=3f;
-        static final float TILE_HIGHLIGHT_GAP=1.25f, TILE_HIGHLIGHT_STROKE=1.5f, TILE_HIGHLIGHT_FADE=12f, TILE_HIGHLIGHT_BLUR=7f;
-        static final int TILE_HIGHLIGHT_ALPHA=255, TILE_HIGHLIGHT_MASK_ALPHA=200, TILE_HIGHLIGHT_OUTLINE_ALPHA=190;
-        final MainActivity activity; FrameLayout inner; float radius; boolean appTile; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG), tileHighlightPaint=new Paint(Paint.ANTI_ALIAS_FLAG), tileGlowPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm, tileGlowBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
+        static final float TILE_HIGHLIGHT_GAP=1.5f, TILE_HIGHLIGHT_STROKE=1.5f, TILE_HIGHLIGHT_FADE=12f;
+        static final int TILE_HIGHLIGHT_ALPHA=255, TILE_HIGHLIGHT_PEAK_ALPHA=115, TILE_HIGHLIGHT_OUTLINE_ALPHA=230;
+        final MainActivity activity; FrameLayout inner; float radius; boolean appTile, inFolder; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG), tileHighlightPaint=new Paint(Paint.ANTI_ALIAS_FLAG), tileGlowPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm, tileGlowBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
         Bitmap sample; Canvas sampleC;
         GlowFrame(MainActivity activity, Context c, FrameLayout in, float r){ super(c); this.activity=activity; inner=in; radius=r; setClipChildren(false); setClipToPadding(false); setClipToOutline(false); setWillNotDraw(false); setLayerType(View.LAYER_TYPE_NONE, null); forceHasOverlappingRendering(false);
             shPad=activity.p(48);
             addView(in, new FrameLayout.LayoutParams(-1,-1));
             in.setLayerType(View.LAYER_TYPE_HARDWARE, null); }
-        void markAppTile(){ appTile=true; setDefaultFocusHighlightEnabled(false); }
+        void markAppTile(){ markAppTile(false); }
+        void markAppTile(boolean inFolder){ appTile=true; inFolder=inFolder; setDefaultFocusHighlightEnabled(false); }
         static int tileHighlightPad(MainActivity a){ return a.p(TILE_HIGHLIGHT_GAP+TILE_HIGHLIGHT_STROKE)+a.p(TILE_HIGHLIGHT_FADE); }
         void warm(int w, int h){ if (w<=0||h<=0) return; shBm=activity.shadowBmp(w,h,radius); haloBm=activity.haloBmp(w,h,radius); }
         void syncHalo(){ invalidate(); }
@@ -36,10 +37,8 @@ class GlowFrame extends FrameLayout {
         @Override public void draw(Canvas c){
             float g=glow*fade;
             if (g>0.02f){
-                if (shBm==null) shBm=activity.shadowBmp(getWidth(),getHeight(),radius);
-                if (shBm!=null){ sp.setAlpha((int)(160*g)); c.drawBitmap(shBm,-shPad,-shPad+activity.p(19),sp); }
-                if (haloBm==null) haloBm=activity.haloBmp(getWidth(),getHeight(),radius);
-                if (haloBm!=null){ hp.setColor(tint); hp.setAlpha((int)(HALO_ALPHA*g)); /* ALPHA_8 mask: drawn in the paint colour */ c.drawBitmap(haloBm,-shPad,-shPad+activity.p(HALO_DY),hp); }
+                if (!inFolder){ if (shBm==null) shBm=activity.shadowBmp(getWidth(),getHeight(),radius); if (shBm!=null){ sp.setAlpha((int)(160*g)); c.drawBitmap(shBm,-shPad,-shPad+activity.p(19),sp); } }
+                if (!appTile){ if (haloBm==null) haloBm=activity.haloBmp(getWidth(),getHeight(),radius); if (haloBm!=null){ hp.setColor(tint); hp.setAlpha((int)(HALO_ALPHA*g)); c.drawBitmap(haloBm,-shPad,-shPad+activity.p(HALO_DY),hp); } }
             }
             super.draw(c);
             if (appTile && isFocused() && activity.prefs().getBoolean(LauncherSettings.PREF_ICON_HIGHLIGHT,false)) drawTileHighlight(c,Math.max(0f,Math.min(1f,glow*fade)));

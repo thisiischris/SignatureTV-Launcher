@@ -29,7 +29,7 @@ class FolderController {
     static final int CELL_FILL=Color.argb(26,255,255,255);
     /** Open folder: up to COLS tiles per row, MAX_ROWS rows visible before it scrolls; PAD (units) leaves room for the focus scale and halo. */
     static final int COLS=4, MAX_ROWS=3;
-    static final float PAD=24f, TITLE=13f, TITLE_H=30f, OPEN_SCALE=0.92f;
+    static final float PAD=30f, TITLE=13f, TITLE_H=30f, OPEN_SCALE=0.92f;
     static final long OPEN_MS=200, CLOSE_MS=140;
     final MainActivity a;
     /** Installed apps of each shown folder (id -> apps, folder_ids order), refreshed by entries(). */
@@ -206,9 +206,9 @@ class FolderController {
         LinearLayout panel=a.grid.menuPanel();
         title=a.text("", TITLE, Color.WHITE, "sans-serif"); title.setGravity(Gravity.CENTER); title.setSingleLine(); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         panel.addView(title, new LinearLayout.LayoutParams(-1, a.p(TITLE_H)));
-        scroll=new ScrollView(a); scroll.setVerticalScrollBarEnabled(false); scroll.setClipChildren(false); scroll.setClipToPadding(false);
+        scroll=new ScrollView(a); scroll.setVerticalScrollBarEnabled(false); scroll.setClipToPadding(false);
         appGrid=new GridLayout(a); appGrid.setClipChildren(false);
-        int pd=a.p(PAD); appGrid.setPadding(pd, pd, pd, Math.max(0, pd-a.p(MainActivity.APP_ROW_GAP))); // the last row's own bottom gap makes up the rest
+        int pd=a.p(PAD); scroll.setPadding(pd,pd,pd,Math.max(0,pd-a.p(MainActivity.APP_ROW_GAP)));
         scroll.addView(appGrid);
         panel.addView(scroll, new LinearLayout.LayoutParams(-2, -2));
         overlay.addView(panel, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
@@ -228,7 +228,7 @@ class FolderController {
         int cols=Math.min(COLS, in.size()), rows=(in.size()+cols-1)/cols;
         appGrid.setColumnCount(cols);
         for (int i=0;i<in.size();i++) appGrid.addView(appTile(in.get(i)), a.grid.gridLp(i, cols));
-        ViewGroup.LayoutParams lp=scroll.getLayoutParams(); lp.height=Math.min(rows, MAX_ROWS)*a.grid.rowH()+appGrid.getPaddingTop()+appGrid.getPaddingBottom(); scroll.setLayoutParams(lp);
+        ViewGroup.LayoutParams lp=scroll.getLayoutParams(); lp.height=Math.min(rows, MAX_ROWS)*a.grid.rowH()+scroll.getPaddingTop()+scroll.getPaddingBottom(); scroll.setLayoutParams(lp);
         if (a.appMenu==null){ final View t=appGrid.getChildAt(Math.min(ix, in.size()-1)); t.requestFocus(); a.h.post(()->{ if (t.getParent()==appGrid && a.appMenu==null) t.requestFocus(); }); }
     }
     /** After a grid rebuild: keep an open folder in step with the model. */
@@ -238,7 +238,7 @@ class FolderController {
     /** App tile inside the open folder: Centre closes the folder and launches, a hold opens the app menu (with Remove from Folder). */
     View appTile(final String[] app){
         final GlowFrame g=(GlowFrame)a.appTile(app[0], app[1], app[2]);
-        g.markAppTile();
+        g.markAppTile(true);
         g.setOnClickListener(v->{ close(); a.launchApp(app[0], app[1]); });
         final Runnable menu=()->a.grid.tileMenu(g, app, -1);
         g.setOnLongClickListener(v->{ menu.run(); return true; });

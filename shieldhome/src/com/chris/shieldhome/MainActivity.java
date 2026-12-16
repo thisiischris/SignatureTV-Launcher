@@ -213,7 +213,7 @@ public class MainActivity extends Activity {
             if (x==menuPop){ if (f) menuPop=null; return; }
             x.animate().scaleX(f?sc:1f).scaleY(f?sc:1f).translationX(0).translationY(0).rotation(0).setDuration(220).setInterpolator(focusInterpolator).start();
             x.setTranslationZ(f?p(12):0);
-            if (f) g.sampleTint();
+            if (f && !g.appTile) g.sampleTint();
             if (g.glowAnimator!=null) g.glowAnimator.cancel();
             g.glowAnimator = android.animation.ValueAnimator.ofFloat(g.glow, f?1f:0f); g.glowAnimator.setDuration(220);
             g.glowAnimator.addUpdateListener(a->{ g.glow=(Float)a.getAnimatedValue(); g.syncHalo(); }); g.glowAnimator.start();
@@ -246,16 +246,22 @@ public class MainActivity extends Activity {
         c.drawRoundRect(pad-s, pad-s, pad+w+s, pad+h+s, r+s, r+s, bl);
         glowBmps.put(k, bm); return bm;
     }
+    static final float TILE_GLOW_PEAK=0.45f, TILE_GLOW_SIGMA=4f;
     Bitmap tileGlowBmp(int w, int h, float r){
         String k="tile-glow:"+w+"x"+h+":"+(int)r;
         Bitmap hit=glowBmps.get(k); if (hit!=null && !hit.isRecycled()) return hit;
-        int pad=GlowFrame.tileHighlightPad(this);
-        Bitmap bm=Bitmap.createBitmap(Math.max(1,w+pad*2), Math.max(1,h+pad*2), Bitmap.Config.ALPHA_8);
-        Canvas c=new Canvas(bm);
-        Paint bl=new Paint(Paint.ANTI_ALIAS_FLAG);
-        bl.setColor(Color.WHITE); bl.setAlpha(GlowFrame.TILE_HIGHLIGHT_MASK_ALPHA); bl.setMaskFilter(new BlurMaskFilter(p(GlowFrame.TILE_HIGHLIGHT_BLUR), BlurMaskFilter.Blur.OUTER));
-        c.drawRoundRect(pad, pad, pad+w, pad+h, r, r, bl);
-        glowBmps.put(k, bm); return bm;
+        int pad=GlowFrame.tileHighlightPad(this), bw=w+pad*2, bh=h+pad*2;
+        Bitmap bm=Bitmap.createBitmap(bw,bh,Bitmap.Config.ALPHA_8);
+        int[] pixels=new int[bw*bh];
+        float edge=p(GlowFrame.TILE_HIGHLIGHT_GAP+GlowFrame.TILE_HIGHLIGHT_STROKE), rr=r+edge, sigma=p(TILE_GLOW_SIGMA);
+        for (int y=0;y<bh;y++) for (int x=0;x<bw;x++){
+            float px=x-pad, py=y-pad, qx=Math.abs(px-w/2f)-(w/2f+edge-rr), qy=Math.abs(py-h/2f)-(h/2f+edge-rr);
+            float d=(float)(Math.hypot(Math.max(qx,0),Math.max(qy,0))+Math.min(Math.max(qx,qy),0)-rr);
+            int alpha=0;
+            if (d>0 && d<p(GlowFrame.TILE_HIGHLIGHT_FADE)){ float f=(float)Math.exp(-Math.pow(d/sigma,2)); alpha=Math.round(255*TILE_GLOW_PEAK*f); }
+            pixels[y*bw+x]=Color.argb(alpha,255,255,255);
+        }
+        bm.setPixels(pixels,0,bw,0,0,bw,bh); glowBmps.put(k,bm); return bm;
     }
     /** v87: halo colour from a tiny sample of a tile: saturation-weighted average (so logos/accents win over white or dark fills), then lifted to a bright, slightly softened glow. */
     int glowColor(Bitmap bm){
