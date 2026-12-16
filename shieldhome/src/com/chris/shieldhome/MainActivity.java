@@ -16,6 +16,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class MainActivity extends Activity {
+    static final int REQ_WALL_PHOTO=7103;
     // All geometry is in mockup pixels (1024x576 reference), scaled to the real screen.
     float u; PackageManager pm; FrameLayout root; LinearLayout cardRow; HorizontalScrollView cardScroll; FrameLayout cardWrap; View clk;
     SegBar tabBar; TextView tabPlay; int tab = 0; Handler h = new Handler(Looper.getMainLooper());
@@ -82,10 +83,11 @@ public class MainActivity extends Activity {
         final boolean removed = Intent.ACTION_PACKAGE_REMOVED.equals(i.getAction()) && !repl && pkg!=null;
         if (removed){
             folders.forget(pkg);
+            wallpaper.apply();
             Runnable home = ()->{ appsCache=null; kickData(true); };
             if (!editMode && dragIdx<0) grid.fadeRemove(homeGrid, pkg, home); else home.run();
             return; }
-        h.postDelayed(()->{ appsCache=null; kickData(true); }, 150); } };
+        h.postDelayed(()->{ appsCache=null; kickData(true); wallpaper.apply(); }, 150); } };
     @Override protected void onDestroy(){
         dataGen++; heroLoadGen++;
         try { unregisterReceiver(pkgRx); } catch (Exception e){}
@@ -110,7 +112,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause(){ if (editMode) grid.exitEdit(); folders.close(); pin.close(); super.onPause(); focus.save(); h.removeCallbacks(this::tick); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
     @Override protected void onStop(){ super.onStop(); wallpaper.onStop(); }
     /** v121: the file picked for a settings backup or restore (Backup). */
-    @Override protected void onActivityResult(int req, int res, Intent data){ super.onActivityResult(req, res, data); backup.onResult(req, res, data); }
+    @Override protected void onActivityResult(int req, int res, Intent data){ super.onActivityResult(req, res, data); if(req==REQ_WALL_PHOTO){wallpaper.photoResult(res,data);if(res==RESULT_OK&&launcher.sub!=null)launcher.closeSub();} backup.onResult(req, res, data); }
     boolean heroShown(){ return heroG!=null && heroG.getVisibility()==View.VISIBLE; }
     @Override protected void onNewIntent(Intent i){ super.onNewIntent(i); focus.restoreNow(); }
     boolean editLp=false;

@@ -45,6 +45,7 @@ class LauncherSettings {
     static final int NOTE_COLOR=Color.argb(110,255,255,255);
     /** v120 Apps & Privacy: hidden apps list (Centre on an app shows it again) and the optional PIN (PinLock). */
     static final String PRIVACY="Apps & Privacy", HIDDEN_APPS="Hidden apps", NO_HIDDEN="No hidden apps", SHOW="Show", NONE="None";
+    static final String PREF_FEATURED_OFF="featured_off", PREF_WHATS_NEW="featured_whats_new", FEATURED_SOURCES="Featured sources", WHATS_NEW="What's New";
     static final String PIN_NOTE="Forgot the PIN? Only clearing the app's data in Android Settings removes it.";
     final String[] effectivePillSrc=new String[SegBar.PILL_COUNT];
     static boolean ok(int k){ return k==KeyEvent.KEYCODE_DPAD_CENTER || k==KeyEvent.KEYCODE_ENTER; }
@@ -108,6 +109,8 @@ class LauncherSettings {
         appearance.rows.add(new Cycle("Theme", Theme.PREF_THEME, Theme.THEMES)); appearance.rows.add(new AccentCycle()); appearance.rows.add(new Flag("Show weather", PREF_WX, true, null, null)); appearance.rows.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
         for(int i=0;i<SegBar.PILL_COUNT;i++){ PillToggle t=new PillToggle(i); pills.rows.add(t); for(Item s:new Item[]{new Name(i),new App(i)}){s.sub=true;t.subs.add(s);pills.rows.add(s);} }
         wallpaper.rows.add(new MenuFlag("Featured", SettingsController.PREF_HERO)); wallpaper.rows.add(new MenuFlag("Wallpaper", SettingsController.PREF_WALL));
+        wallpaper.rows.add(new Link(FEATURED_SOURCES){ @Override String text(){ return featuredSourcesValue(); } @Override void open(){ featuredSources(this); } });
+        wallpaper.rows.add(new Link("Wallpaper source"){ @Override String text(){ return a.wallpaper.currentLabel(); } @Override void open(){ wallpaperSources(this); } });
         privacy.rows.add(new Link(HIDDEN_APPS){ @Override String text(){ int n=a.folders.apps(true).size(); return n==0?NONE:String.valueOf(n); } @Override void open(){ a.pin.gate(()->hiddenList(this)); } });
         setPin=new PinLink("Set PIN", a.pin::choose); changePin=new PinLink("Change PIN", a.pin::change);
         Item removePin=new PinLink("Remove PIN", a.pin::remove), lockHidden=new Flag("Lock hidden apps", PinLock.PREF_LOCK_HIDDEN, false, null, null);
@@ -179,10 +182,38 @@ class LauncherSettings {
         }
         if("Appearance".equals(p.title)){ List<String> v=new ArrayList<>(); for(Item it:p.rows)if(it instanceof Cycle)v.add(((Cycle)it).current()); v.add("Weather "+(weatherOn()?"on":"off")); return join(v); }
         if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<SegBar.PILL_COUNT;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
-        if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?"Wallpaper":"Off";
+        if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?a.wallpaper.currentLabel():"Off";
         if(PRIVACY.equals(p.title)) return a.folders.apps(true).size()+" hidden · PIN "+(a.pin.isSet()?"on":"off");
         android.content.pm.PackageInfo info=packageInfo(); return info==null?"Version unavailable":versionLabel(info);
     }
+    void wallpaperSources(Item from){
+        List<WallpaperController.Source> choices=a.wallpaper.sources();
+        subRows.clear();
+        for(WallpaperController.Source s:choices)subRows.add(new WallpaperChoice(s));
+        LinearLayout list=new LinearLayout(a); list.setOrientation(LinearLayout.VERTICAL); addRows(list,subRows);
+        openSub(from,"Wallpaper source").addView(scroll(list),new LinearLayout.LayoutParams(-1,-2));
+        for(Item it:subRows)if(((WallpaperChoice)it).current){it.requestFocus();return;}
+        if(!subRows.isEmpty())subRows.get(0).requestFocus();
+    }
+    String featuredSourcesValue(){
+        Set<String> off=a.prefs().getStringSet(PREF_FEATURED_OFF,Collections.<String>emptySet()); int total=0,on=0;
+        for(String[] app:featuredPackages()){total++;if(!off.contains(app[0]))on++;}
+        boolean whatsNew=a.prefs().getBoolean(PREF_WHATS_NEW,true); total++; if(whatsNew)on++;
+        return on==total?"All on":on+" of "+total+" on";
+    }
+    List<String[]> featuredPackages(){
+        Set<String> pkgs=new HashSet<>();
+        for(Object[] row:a.tv.queryPreviewFeatured()) if(!TvData.opensYouTube((String)row[0],(android.content.Intent)row[4])) pkgs.add((String)row[0]);
+        List<String[]> out=new ArrayList<>();
+        for(String pkg:pkgs){ String label=appLabel(pkg); if(label==null)try{label=a.pm.getApplicationLabel(a.pm.getApplicationInfo(pkg,0)).toString();}catch(Exception e){label=pkg;} out.add(new String[]{pkg,label}); }
+        Collections.sort(out,(x,y)->x[1].compareToIgnoreCase(y[1])); return out;
+    }
+    void featuredSources(Item from){
+        LinearLayout list=new LinearLayout(a); list.setOrientation(LinearLayout.VERTICAL);
+        openSub(from,FEATURED_SOURCES).addView(scroll(list),new LinearLayout.LayoutParams(-1,-2));
+        refillFeatured(list,0);
+    }
+    void refillFeatured(LinearLayout list,int at){ list.removeAllViews(); subRows.clear(); for(String[] app:featuredPackages())subRows.add(new FeaturedSource(app[0],app[1],list)); subRows.add(new FeaturedNew(list)); addRows(list,subRows); subRows.get(Math.min(at,subRows.size()-1)).requestFocus(); }
     /** This app's package info (versionName/versionCode from the manifest), or null. */
     android.content.pm.PackageInfo packageInfo(){ try{ return a.pm.getPackageInfo(a.getPackageName(),0); }catch(Exception e){ return null; } }
     String versionLabel(android.content.pm.PackageInfo info){ return "Version "+info.versionName+" ("+info.versionCode+")"; }
@@ -260,7 +291,7 @@ class LauncherSettings {
     void closeSub(){
         if (field!=null) a.searchDim.hideKb(field);
         screen.removeView(sub); sub=null; field=null; subRows.clear();
-        page.setVisibility(View.VISIBLE); subFrom.invalidate(); subFrom.requestFocus();
+        page.setVisibility(View.VISIBLE); subFrom.invalidate(); refreshSummaries(); subFrom.requestFocus();
     }
     /** Source picker: guide-publishing apps that are not hidden; the current source is ticked and focused. */
     void pick(App from){
@@ -449,11 +480,31 @@ class LauncherSettings {
         @Override void act(int k){ if (!ok(k)) return; int at=subRows.indexOf(this); a.folders.unhide(FolderController.key(app)); applyLive(); fillHidden(list, at); }
         @Override void value(Canvas c, float w, float h, boolean fo){ if (fo) drawRight(c, w, h, fo, SHOW); }
     }
+    class FeaturedSource extends Item {
+        final String pkg; final LinearLayout list;
+        FeaturedSource(String pkg,String label,LinearLayout list){super(label);this.pkg=pkg;this.list=list;leading=srcIcon(pkg);}
+        boolean on(){return !a.prefs().getStringSet(PREF_FEATURED_OFF,Collections.<String>emptySet()).contains(pkg);}
+        @Override void act(int k){if(!ok(k))return; int at=subRows.indexOf(this); Set<String> off=new HashSet<>(a.prefs().getStringSet(PREF_FEATURED_OFF,Collections.<String>emptySet())); if(on())off.add(pkg);else off.remove(pkg); a.prefs().edit().putStringSet(PREF_FEATURED_OFF,off).apply(); invalidate(); applyFeaturedPrefs(); refillFeatured(list,at);}
+        @Override void value(Canvas c,float w,float h,boolean fo){drawSwitch(c,w,h,on(),fo);}
+    }
+    class FeaturedNew extends Item {
+        final LinearLayout list; FeaturedNew(LinearLayout list){super(WHATS_NEW);this.list=list;}
+        boolean on(){return a.prefs().getBoolean(PREF_WHATS_NEW,true);}
+        @Override void act(int k){if(!ok(k))return;int at=subRows.indexOf(this);a.prefs().edit().putBoolean(PREF_WHATS_NEW,!on()).apply();invalidate();applyFeaturedPrefs();refillFeatured(list,at);}
+        @Override void value(Canvas c,float w,float h,boolean fo){drawSwitch(c,w,h,on(),fo);}
+    }
+    void applyFeaturedPrefs(){if(a.hero==null)return;a.hero.featuredBoundSig="";a.hero.applyFeaturedCache();subFrom.invalidate();refreshSummaries();}
     /** Source picker row: Centre saves it for the pill and returns to the settings list. */
     class Choice extends Item {
         final String src; boolean current;
         Choice(String src, String label){ super(label); this.src=src; leading=srcIcon(src); }
         @Override void act(int k){ if (!ok(k)) return; int index=((App)subFrom).index; String name=label; a.prefs().edit().putString(pillKey(index,"src"), src).putString(pillKey(index,"name"), name).apply(); effectivePillSrc[index]=src; applyLive(); closeSub(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ if (current) drawRight(c, w, h, fo, CHECK); }
+    }
+    class WallpaperChoice extends Item {
+        final String src; final boolean current;
+        WallpaperChoice(WallpaperController.Source source){super(source.label);src=source.pkg;current=source.current;}
+        @Override void act(int k){if(!ok(k))return;if(WallpaperController.PHOTO.equals(src)){a.wallpaper.pickPhoto();return;}a.wallpaper.setSource(src);closeSub();}
+        @Override void value(Canvas c,float w,float h,boolean fo){if(current)drawRight(c,w,h,fo,CHECK);}
     }
 }

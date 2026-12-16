@@ -36,12 +36,23 @@ class HeroController {
     void applyFeaturedCache(){
         List<Object[]> feat=a.featuredCache;
         if (feat==null) return;
-        String fs=heroSig(feat);
+        Set<String> off=a.prefs().getStringSet(LauncherSettings.PREF_FEATURED_OFF,Collections.<String>emptySet());
+        List<Object[]> enabled=new ArrayList<>(); for(Object[] o:feat)if(!off.contains((String)o[0]))enabled.add(o);
+        String fs=heroSig(enabled);
         if (fs.equals(featuredBoundSig)) return;
         featuredBoundSig=fs;
-        synchronized(a.heroLock){ a.heroItems.clear(); a.heroItems.addAll(feat); a.heroIdx=0; }
-        if (a.heroItems.isEmpty()) pauseRotate(); else { showHero(); scheduleRotate(); }
+        synchronized(a.heroLock){ a.heroItems.clear(); a.heroItems.addAll(enabled); a.heroIdx=0; }
+        if (enabled.isEmpty()) clearHero(); else { showHero(); scheduleRotate(); }
         a.net.loadWhatsNew();
+    }
+    void clearHero(){
+        a.heroLoadGen++; a.heroOnScreen=null; pauseRotate();
+        if(a.heroArt!=null){a.heroArt.animate().cancel();a.heroArt.setImageDrawable(null);a.heroArt.setAlpha(0f);}
+        if(a.heroArt2!=null){a.heroArt2.animate().cancel();a.heroArt2.setImageDrawable(null);a.heroArt2.setAlpha(0f);}
+        for(View v:new View[]{a.heroTitle,a.heroSub,a.heroBadge,a.heroFocus,a.heroLabel})if(v!=null){v.animate().cancel();v.setAlpha(0f);v.setTranslationX(0);}
+        if(a.heroTitle!=null)a.heroTitle.setText(""); if(a.heroSub!=null)a.heroSub.setText(""); if(a.heroLabel!=null)a.heroLabel.setText("");
+        if(a.heroBtn!=null){ if(a.heroBtn.isFocused())a.focus.tabV().requestFocus(); a.heroBtn.animate().cancel();a.heroBtn.setAlpha(0f);a.heroCtaOn=false;}
+        if(a.heroDots!=null){a.heroDots.animate().cancel();a.heroDots.setVisibility(View.GONE);}
     }
     static String heroSig(List<Object[]> l){
         StringBuilder b=new StringBuilder();
@@ -69,6 +80,7 @@ class HeroController {
         });
     }
     void transitionHero(final Object[] o, Bitmap bm){
+        final int generation=a.heroLoadGen;
         android.view.animation.Interpolator ease = new android.view.animation.PathInterpolator(0.4f,0f,0.2f,1f);
         final ImageView in = heroFront ? a.heroArt2 : a.heroArt, out = heroFront ? a.heroArt : a.heroArt2;
         if (bm != null){
@@ -84,6 +96,7 @@ class HeroController {
         final boolean ctaOn=a.heroBtn!=null && a.heroBtn.isFocused();
         if (ctaOn){ a.heroBtn.animate().cancel(); a.heroBtn.animate().alpha(0f).setStartDelay(0).setDuration(450).setInterpolator(outIp).start(); }
         a.h.postDelayed(()->{
+            if(generation!=a.heroLoadGen)return;
             bindHeroCopy(o);
             try { Drawable bd = a.pm.getApplicationBanner((String)o[0]); if (bd==null) bd = a.pm.getApplicationIcon((String)o[0]); a.heroBadge.setImageBitmap(glyph((String)o[0], bd));} catch(Exception e){}
             fitHeroMeta();
@@ -232,6 +245,7 @@ class HeroController {
         scheduleRotate();
     }
     void useWhatsNew(String js){
+        if(!a.prefs().getBoolean(LauncherSettings.PREF_WHATS_NEW,true)){ rebuildRotation(Collections.<Object[]>emptyList()); return; }
         List<Object[]> nl = new ArrayList<>();
         try { org.json.JSONArray a = new org.json.JSONArray(js==null?"[]":js);
             SimpleDateFormat whatsNewDateFormat=new SimpleDateFormat("yyyy-MM-dd",Locale.US);
@@ -250,14 +264,18 @@ class HeroController {
                 nl.add(new Object[]{pkg, o.getString("show"), when+" on "+o.optString("net")+ep+"\n"+sum, o.getString("img"), li, "NEW", avail});
             }
         } catch (Exception e){ android.util.Log.w("ShieldHome","whatsnew parse "+e); }
-        // v9: one hero, Featured + What's New randomly mixed in the same rotation
-        List<Object[]> mix = new ArrayList<>(); for (Object[] o: this.a.heroItems) if (o.length>5 && "FEATURED".equals(o[5])) mix.add(o);
-        int nf = mix.size(); Collections.shuffle(nl); for (int i=0;i<Math.min(8,nl.size());i++) mix.add(nl.get(i));
+        rebuildRotation(nl);
+    }
+    void rebuildRotation(List<Object[]> nl){
+        List<Object[]> mix = new ArrayList<>(); synchronized(this.a.heroLock){ for (Object[] o: this.a.heroItems) if (o.length>5 && "FEATURED".equals(o[5])) mix.add(o); }
+        int nf = mix.size(); boolean hadNew; synchronized(this.a.heroLock){ hadNew=this.a.heroItems.size()>nf; }
+        Collections.shuffle(nl); for (int i=0;i<Math.min(8,nl.size());i++) mix.add(nl.get(i));
         android.util.Log.i("ShieldHome","hero mix featured="+nf+" new="+(mix.size()-nf));
-        if (mix.size()!=nf){
+        // Rebuild when What's New adds items, or when earlier What's New items must go (turned off); otherwise keep the current rotation as before.
+        if (mix.size()!=nf || hadNew){
             Collections.shuffle(mix);
             synchronized(this.a.heroLock){ this.a.heroItems.clear(); this.a.heroItems.addAll(mix); this.a.heroIdx=0; }
-            showHero(); scheduleRotate();
-        }
+            if(mix.isEmpty())clearHero();else{showHero();scheduleRotate();}
+        } else if(mix.isEmpty()) clearHero();
     }
 }
