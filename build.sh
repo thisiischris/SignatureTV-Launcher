@@ -18,8 +18,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$REPO/shieldhome"
 OUT_APK="$REPO/shieldhome.apk"
 SDK="${ANDROID_SDK:-$HOME/android-sdk}"
-B="$SDK/build-tools/35.0.0"
-P="$SDK/platforms/android-30/android.jar"
+B="$SDK/build-tools/36.0.0"
+P="$SDK/platforms/android-36/android.jar"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
