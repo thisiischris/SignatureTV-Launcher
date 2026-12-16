@@ -9,13 +9,20 @@ import android.widget.*;
 class GlowFrame extends FrameLayout {
         /** v87: colour halo on focus, tinted from the tile's own content: peak alpha, sample size for the colour read, vertical nudge (units). */
         static final int HALO_ALPHA=105, SAMPLE_W=32, SAMPLE_H=18; static final float HALO_DY=3f;
-        static final float APP_RIM_STROKE=LauncherSettings.HIGHLIGHT_STROKE, APP_RIM_GAP=LauncherSettings.HIGHLIGHT_GAP, APP_RIM_HALO=1.5f; static final int APP_RIM_HALO_COLOR=Color.argb(90,0,0,0);
-        final MainActivity activity; FrameLayout inner; float radius; boolean appTile; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG), rim=new Paint(Paint.ANTI_ALIAS_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
+        static final float HIGHLIGHT_REACH=16f, HIGHLIGHT_GAP=1f, HIGHLIGHT_STROKE=1.5f, HIGHLIGHT_BLUR=6f;
+        static final int HIGHLIGHT_OUTLINE=Color.argb(180,255,255,255), HIGHLIGHT_GLOW=Color.argb(96,255,255,255);
+        final MainActivity activity; FrameLayout inner; float radius; boolean appTile; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator; HighlightView highlight;
         Bitmap sample; Canvas sampleC;
         GlowFrame(MainActivity activity, Context c, FrameLayout in, float r){ super(c); this.activity=activity; inner=in; radius=r; setClipChildren(false); setClipToPadding(false); setClipToOutline(false); setWillNotDraw(false); setLayerType(View.LAYER_TYPE_NONE, null); forceHasOverlappingRendering(false);
             shPad=activity.p(48);
             addView(in, new FrameLayout.LayoutParams(-1,-1));
             in.setLayerType(View.LAYER_TYPE_HARDWARE, null); }
+        void updateHighlight(){ if (highlight==null && appTile){ highlight=new HighlightView(getContext()); int reach=activity.p(HIGHLIGHT_REACH); FrameLayout.LayoutParams hlp=new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER); hlp.setMargins(-reach,-reach,-reach,-reach); addView(highlight,hlp); } if (highlight!=null) highlight.setVisibility(appTile && isFocused() && activity.prefs().getBoolean(LauncherSettings.PREF_ICON_HIGHLIGHT,false)?View.VISIBLE:View.GONE); }
+        class HighlightView extends View {
+            final Paint outline=new Paint(Paint.ANTI_ALIAS_FLAG), glow=new Paint(Paint.ANTI_ALIAS_FLAG);
+            HighlightView(Context c){ super(c); setLayerType(View.LAYER_TYPE_SOFTWARE,null); setWillNotDraw(false); outline.setStyle(Paint.Style.STROKE); outline.setStrokeWidth(activity.p(HIGHLIGHT_STROKE)); outline.setColor(HIGHLIGHT_OUTLINE); glow.setStyle(Paint.Style.FILL); glow.setColor(HIGHLIGHT_GLOW); glow.setMaskFilter(new BlurMaskFilter(activity.p(HIGHLIGHT_BLUR),BlurMaskFilter.Blur.OUTER)); setVisibility(View.GONE); }
+            @Override protected void onDraw(Canvas c){ super.onDraw(c); float reach=activity.p(HIGHLIGHT_REACH), gap=activity.p(HIGHLIGHT_GAP), stroke=activity.p(HIGHLIGHT_STROKE), out=reach+gap+stroke/2f, r=radius+gap+stroke/2f; float e=reach+gap, er=radius+gap; c.drawRoundRect(e,e,getWidth()-e,getHeight()-e,er,er,glow); c.drawRoundRect(out,out,getWidth()-out,getHeight()-out,r,r,outline); }
+        }
         void warm(int w, int h){ if (w<=0||h<=0) return; shBm=activity.shadowBmp(w,h,radius); haloBm=activity.haloBmp(w,h,radius); }
         void syncHalo(){ invalidate(); }
         /** Re-read the tile's colour (called as focus arrives, so video cards pick up their current thumbnail). */
@@ -39,14 +46,5 @@ class GlowFrame extends FrameLayout {
                 if (haloBm!=null){ hp.setColor(tint); hp.setAlpha((int)(HALO_ALPHA*g)); /* ALPHA_8 mask: drawn in the paint colour */ c.drawBitmap(haloBm,-shPad,-shPad+activity.p(HALO_DY),hp); }
             }
             super.draw(c);
-            if(appTile && isFocused() && activity.prefs().getBoolean(LauncherSettings.PREF_ICON_HIGHLIGHT,false)){
-                // Outline sits just outside the tile edge, concentric with its corners; parents don't clip, so it stays whole.
-                float stroke=activity.p(APP_RIM_STROKE), out=activity.p(APP_RIM_GAP)+stroke/2f, halo=activity.p(APP_RIM_HALO);
-                rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(halo); rim.setColor(APP_RIM_HALO_COLOR);
-                float ho=out+stroke/2f+halo/2f;
-                c.drawRoundRect(-ho,-ho,getWidth()+ho,getHeight()+ho,radius+ho,radius+ho,rim);
-                rim.setStrokeWidth(stroke); rim.setColor(LauncherSettings.HIGHLIGHT_COLOR);
-                c.drawRoundRect(-out,-out,getWidth()+out,getHeight()+out,radius+out,radius+out,rim);
-            }
         }
     }

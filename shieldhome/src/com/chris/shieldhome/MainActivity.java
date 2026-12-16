@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
     static final String STATUS_SEP="  \u00B7  ";
     void setStatus(){ setPill(statusPill, wxLabel.isEmpty() || !launcher.weatherOn()?timeLabel:wxLabel+STATUS_SEP+timeLabel); }
     /** v104: Launcher settings closed: re-apply the status pill and the tab bar. */
-    void applyLauncher(){ showTime(); showWeather(); applyTabs(); refreshCards(); }
+    void applyLauncher(){ showTime(); showWeather(); applyTabs(); refreshCards(); if(homeGrid!=null) for(int i=0;i<homeGrid.getChildCount();i++) if(homeGrid.getChildAt(i) instanceof GlowFrame) ((GlowFrame)homeGrid.getChildAt(i)).updateHighlight(); }
     int pillTextW(PillView v, String s){
         boolean cta=v==heroBtn; Paint pt=new Paint(); pt.setTextSize(p(cta?14:12)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         float extra=cta?p(39):p(24);
@@ -181,6 +181,7 @@ public class MainActivity extends Activity {
         g.setFocusable(true); g.setClickable(true);
         g.setOnFocusChangeListener((x,f)->{
             if (x.getParent()==null) return;
+            g.updateHighlight();
             if (editMode){ if (x==dragV) x.setTranslationZ(p(18)); return; }
             if (x==menuOwner && !f) return;
             if (x==menuPop){ if (f) menuPop=null; return; }

@@ -26,12 +26,12 @@ class LauncherSettings {
     static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
     static final float W=300f, TITLE=13f, TITLE_H=34f;
     static final float HEADER_H=76f, HEADER_PAD=22f, HEADER_ICON=32f, HEADER_GAP=13f, HEADER_TITLE=18f, HEADER_SUBTITLE=9.5f;
-    static final float SECTION_H=22f, SECTION_GAP=7f, HIGHLIGHT_STROKE=3.5f, HIGHLIGHT_GAP=1.25f;
+    static final float SECTION_H=22f, SECTION_TEXT=11f, SECTION_GAP=12f, SECTION_SPACING=0.08f;
     static final long SLIDE_MS=240;
     static final android.view.animation.Interpolator SLIDE_EASE=new android.view.animation.PathInterpolator(0.2f,0f,0f,1f);
     static final int HEADER_TITLE_COLOR=Color.rgb(245,245,250), HEADER_SUBTITLE_COLOR=Color.argb(165,225,225,238), HEADER_TOP=Color.argb(232,21,20,29), HEADER_BOTTOM=Color.argb(232,36,34,47);
     static final int FILL=Color.argb(232,36,34,47), SUB_FILL=Color.argb(248,36,34,47);
-    static final int SECTION_COLOR=Color.argb(145,255,255,255), HIGHLIGHT_COLOR=Color.argb(224,250,252,255);
+    static final int SECTION_COLOR=Color.argb(224,232,240,255);
     /** Marks the current choice in the source picker. */
     static final String CHECK="✓";
     /** Data-source credit under the rows (MET Norway licence attribution); not focusable. */
@@ -117,7 +117,7 @@ class LauncherSettings {
         }
         @Override protected void onDraw(Canvas c){ super.onDraw(c); float h=a.p(HEADER_H); gradientPaint.setShader(new LinearGradient(0,0,0,h,HEADER_TOP,HEADER_BOTTOM,Shader.TileMode.CLAMP)); c.drawRect(0,0,getWidth(),h,gradientPaint); gradientPaint.setShader(null); }
     }
-    void addSection(LinearLayout into, String title){ TextView t=a.text(title, 9.5f, SECTION_COLOR, "sans-serif-medium"); t.setGravity(Gravity.CENTER_VERTICAL); t.setPadding(a.p(SettingsController.Row.PAD),0,0,0); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.p(SECTION_H)); lp.topMargin=a.p(SECTION_GAP); into.addView(t,lp); }
+    void addSection(LinearLayout into, String title){ TextView t=a.text(title, SECTION_TEXT, SECTION_COLOR, "sans-serif"); t.setLetterSpacing(SECTION_SPACING); t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); t.setGravity(Gravity.CENTER_VERTICAL); t.setPadding(a.p(SettingsController.Row.PAD),0,0,0); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.p(SECTION_H)); lp.topMargin=a.p(SECTION_GAP); into.addView(t,lp); }
     void refreshMenuFlags(){ for(Item it:items) if(it instanceof MenuFlag) it.invalidate(); }
     /** Rounded panel with a centred title; the list and sub-dialogs share it. */
     LinearLayout panel(String title){
