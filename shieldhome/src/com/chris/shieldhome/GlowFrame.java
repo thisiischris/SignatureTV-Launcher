@@ -18,7 +18,7 @@ class GlowFrame extends FrameLayout {
             addView(in, new FrameLayout.LayoutParams(-1,-1));
             in.setLayerType(View.LAYER_TYPE_HARDWARE, null); }
         void markAppTile(){ markAppTile(false); }
-        void markAppTile(boolean inFolder){ appTile=true; inFolder=inFolder; setDefaultFocusHighlightEnabled(false); }
+        void markAppTile(boolean inFolder){ appTile=true; this.inFolder=inFolder; setDefaultFocusHighlightEnabled(false); }
         static int tileHighlightPad(MainActivity a){ return a.p(TILE_HIGHLIGHT_GAP+TILE_HIGHLIGHT_STROKE)+a.p(TILE_HIGHLIGHT_FADE); }
         void warm(int w, int h){ if (w<=0||h<=0) return; shBm=activity.shadowBmp(w,h,radius); haloBm=activity.haloBmp(w,h,radius); }
         void syncHalo(){ invalidate(); }

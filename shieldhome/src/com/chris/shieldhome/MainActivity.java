@@ -17,6 +17,8 @@ import java.util.*;
 
 public class MainActivity extends Activity {
     static final int REQ_WALL_PHOTO=7103;
+    static final int REQ_TV_LISTINGS=7104;
+    static final String PERM_TV_LISTINGS="android.permission.READ_TV_LISTINGS";
     // All geometry is in mockup pixels (1024x576 reference), scaled to the real screen.
     float u; PackageManager pm; FrameLayout root; LinearLayout cardRow; HorizontalScrollView cardScroll; FrameLayout cardWrap; View clk;
     SegBar tabBar; TextView tabPlay; int tab = 0; Handler h = new Handler(Looper.getMainLooper());
@@ -37,6 +39,7 @@ public class MainActivity extends Activity {
     java.util.concurrent.Future<?> dataFut; int dataGen, heroLoadGen;
     List<String[]> appsCache, fullOrder=new ArrayList<>();
     List<Object[]> featuredCache, wnPickCache;
+    boolean tvListingsPermissionAsked;
     
     String homeBindSig="";
     final Object heroLock=new Object(); Object[] heroOnScreen;
@@ -100,6 +103,11 @@ public class MainActivity extends Activity {
     void DisplayMetricsHolder(){ android.util.DisplayMetrics m = new android.util.DisplayMetrics(); getWindowManager().getDefaultDisplay().getRealMetrics(m); u = m.widthPixels/1024f; }
     @Override protected void onResume(){
         super.onResume();
+        if (!tvListingsPermissionAsked){
+            tvListingsPermissionAsked=true;
+            if (checkSelfPermission(PERM_TV_LISTINGS)!=PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{PERM_TV_LISTINGS},REQ_TV_LISTINGS);
+        }
         focus.prepare();
         if (appsCache==null){ if (dataFut==null) kickData(false); awaitData(); }
         bindFromCache();
@@ -108,6 +116,10 @@ public class MainActivity extends Activity {
         if (!editMode) grid.resetAllLifts(false, null);
         kickData(true);
         tick(); showWeather(); weatherTick(); applyDim();
+    }
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if (requestCode==REQ_TV_LISTINGS && grantResults.length>0 && grantResults[0]==PackageManager.PERMISSION_GRANTED){ appsCache=null; kickData(true); }
     }
     @Override protected void onPause(){ if (editMode) grid.exitEdit(); folders.close(); pin.close(); super.onPause(); focus.save(); h.removeCallbacks(this::tick); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
     @Override protected void onStop(){ super.onStop(); wallpaper.onStop(); }
