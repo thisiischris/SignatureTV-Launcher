@@ -1,0 +1,3 @@
+-dontobfuscate
+-keep class com.chris.shieldhome.** { *; }
+-dontwarn androidx.core.app.PendingIntentCompat

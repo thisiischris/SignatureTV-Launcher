@@ -33,13 +33,11 @@ class TvData {
     List<String[]> queryApps() {
         List<ResolveInfo> l = a.pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0);
         List<String[]> out = new ArrayList<>();
-        String[] settings = null;
         for (ResolveInfo ri : l) {
             String pk = ri.activityInfo.packageName;
-            if (pk.equals(a.getPackageName())) continue;
+            if (pk.equals(a.getPackageName()) || pk.equals("com.android.tv.settings")) continue;
             String[] e = {pk, ri.activityInfo.name, ri.loadLabel(a.pm).toString()};
-            if (pk.equals("com.android.tv.settings")) { e[2] = "Settings"; settings = e; }
-            else out.add(e);
+            out.add(e);
         }
         final List<String> pref = Arrays.asList("com.netflix.ninja","com.disney.disneyplus","com.hulu.livingroomplus","com.wbd.stream","com.amazon.amazonvideo.livingroom","com.plexapp.android","com.google.android.youtube.tv","com.spotify.tv.android","com.crunchyroll.crunchyroid","org.xbmc.kodi","com.bydeluxe.d3.android.program.starz");
         Collections.sort(out, (x, y) -> {
@@ -47,7 +45,6 @@ class TvData {
             if (ia < 0) ia = 99; if (ib < 0) ib = 99;
             return ia != ib ? ia - ib : x[2].compareToIgnoreCase(y[2]);
         });
-        if (settings != null) out.add(settings);
         return out;
     }
 
@@ -227,6 +224,49 @@ class TvData {
         } catch (Exception e) { android.util.Log.w("ShieldHome", "recs " + e); }
         return n;
     }
+    /** Guide tiles for a launchable app, ordered TIF programs by channel then preview programs by channel/weight. */
+    List<Object[]> guideItems(String pkg){
+        List<Object[]> out=new ArrayList<>(); Set<Long> channelIds=new HashSet<>(), previewChannelIds=new HashSet<>();
+        Map<Long,Object[]> current=new LinkedHashMap<>(); Map<Long,Long> currentStart=new HashMap<>();
+        long now=System.currentTimeMillis();
+        try(Cursor c=a.getContentResolver().query(TvContract.Channels.CONTENT_URI,null,null,null,null)){
+            while(c!=null&&c.moveToNext()){
+                long id=l(c,"_id"); String owner=s(c,"package_name");
+                if(pkg.equals(owner)) {
+                    if(TvContract.Channels.TYPE_PREVIEW.equals(s(c,"type"))) previewChannelIds.add(id);
+                    else channelIds.add(id);
+                }
+            }
+        }catch(Exception e){android.util.Log.w("ShieldHome","guide channels "+e);}
+        try(Cursor c=a.getContentResolver().query(TvContract.Programs.CONTENT_URI,null,null,null,TvContract.Programs.COLUMN_CHANNEL_ID+" ASC, "+TvContract.Programs.COLUMN_START_TIME_UTC_MILLIS+" ASC")){
+            while(c!=null&&c.moveToNext()){
+                long channel=l(c,"channel_id"), start=l(c,"start_time_utc_millis"), end=l(c,"end_time_utc_millis");
+                if(!channelIds.contains(channel)||start>now||end<=now)continue;
+                Object[] item=guideItem(c,pkg); if(item==null)continue;
+                Long prior=currentStart.get(channel); if(prior==null||start>prior){current.put(channel,item);currentStart.put(channel,start);}
+            }
+        }catch(Exception e){android.util.Log.w("ShieldHome","guide programs "+e);}
+        out.addAll(current.values());
+        String order=TvContract.PreviewPrograms.COLUMN_CHANNEL_ID+" ASC, "+TvContract.PreviewPrograms.COLUMN_WEIGHT+" DESC";
+        try(Cursor c=a.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,null,null,null,order)){
+            while(c!=null&&c.moveToNext()){
+                if(!pkg.equals(s(c,"package_name")))continue;
+                int channelColumn=c.getColumnIndex("channel_id");
+                if(channelColumn>=0 && !previewChannelIds.contains(c.getLong(channelColumn)))continue;
+                Object[] item=guideItem(c,pkg); if(item!=null)out.add(item);
+            }
+        }catch(Exception e){android.util.Log.w("ShieldHome","guide preview "+e);}
+        return out;
+    }
+    Object[] guideItem(Cursor c,String pkg){
+        String art=landArt(s(c,"thumbnail_uri"),s(c,"poster_art_uri"));
+        String title=clean(s(c,"title")); if(art==null||title==null||title.trim().isEmpty())return null;
+        Intent in=null; try{String u=s(c,"intent_uri");if(u!=null){in=Intent.parseUri(u,Intent.URI_INTENT_SCHEME);if(in.resolveActivity(a.pm)==null)in=null;}}catch(Exception ignored){}
+        if(in==null){try{in=a.pm.getLeanbackLaunchIntentForPackage(pkg);}catch(Exception ignored){}}
+        if(in==null)in=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg);
+        return new Object[]{pkg,title,art,in,-1f};
+    }
+
     /** Top MAX_ITEMS by score with YouTube held to YT_CAP while others remain (the row still fills from YouTube if they run out),
      *  then interleaved: each slot takes the best remaining item from a different app than the previous slot when one exists. */
     static List<Object[]> choose(List<Object[]> cands) {
@@ -250,22 +290,6 @@ class TvData {
         return out;
     }
     static String shortPkg(String pkg) { int i = pkg.lastIndexOf('.'); return i < 0 ? pkg : pkg.substring(i + 1); }
-    static final String PLUTO = "tv.pluto.android";
-    /** Pluto's latest unfinished watch-next row as a Play Next pick slot {pkg, caption, thumb, intent, progress}, or null if Pluto publishes none. */
-    Object[] plutoResume() {
-        try (Cursor c = a.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI, null, null, null, TvContract.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS + " DESC")) {
-            int rows = 0;
-            while (c != null && c.moveToNext()) {
-                if (!PLUTO.equals(s(c, "package_name"))) continue; rows++;
-                int type = (int) l(c, "watch_next_type");
-                if ((type != WN_CONTINUE && type != WN_NEXT) || finished(l(c, "last_playback_position_millis"), l(c, "duration_millis"))) continue;
-                Object[] o = prog(c, true);
-                if (o != null && o[2] != null) { android.util.Log.i("ShieldHome", "pluto resume: watch-next row (" + rows + " pluto rows)"); return o; }
-            }
-            android.util.Log.i("ShieldHome", "pluto resume: none (" + rows + " pluto watch-next rows)");
-        } catch (Exception e) { android.util.Log.w("ShieldHome", "pluto resume " + e); }
-        return null;
-    }
     /** True (and marks seen) when pkg|title and intent uri are not in the featured card or already in Play Next. */
     static boolean fresh(String pkg, String title, String uri, Set<String> feat, Set<String> seen) {
         String pkTitle = title == null ? null : pkg + "|" + title;
@@ -304,18 +328,6 @@ class TvData {
             if (b.contains(k)) return true;
         return false;
     }
-    Map<String, Long> queryPlutoIds() {
-        Map<String, Long> plutoIds = new HashMap<>();
-        try (Cursor c = a.getContentResolver().query(TvContract.Channels.CONTENT_URI, null, null, null, null)) {
-            while (c != null && c.moveToNext()) {
-                if (!"tv.pluto.android".equals(s(c, "package_name"))) continue;
-                String nm = s(c, "display_name");
-                if (nm != null) plutoIds.put(nm, l(c, "_id"));
-            }
-        } catch (Exception e) { android.util.Log.w("ShieldHome", "channels " + e); }
-        return plutoIds;
-    }
-
     Object[] prog(Cursor c, boolean watchNext) {
         String pkg = s(c, "package_name"), title = s(c, "title");
         String thumb = landArt(s(c, "thumbnail_uri"), s(c, "poster_art_uri"));

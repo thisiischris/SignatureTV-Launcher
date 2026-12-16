@@ -7,28 +7,82 @@ import android.widget.*;
 
 class HomeLayout {
     final MainActivity a;
-    /** Status pill (weather · time): same 28u height as the top-bar pills; STATUS_MIN_W holds the time before the first label measure. */
-    static final float STATUS_H=28, STATUS_MIN_W=88;
+    /** Status pill (weather · time), per Clock size (Normal, Large): height and text size; Normal matches the 28u top-bar pills. Side padding equals the text size.
+     *  STATUS_MIN_W holds the time before the first label measure; the pill is anchored at the top right by STATUS_TOP / STATUS_RIGHT. */
+    static final float[] STATUS_H={28,34}, STATUS_TEXT={PillView.LABEL_SIZE,15};
+    static final float STATUS_MIN_W=88, STATUS_TOP=17, STATUS_RIGHT=46;
+    /** v118: hourly forecast row under the status pill: gap below the pill, text size per Clock size, quiet colour; right-aligned with the pill text. */
+    static final float HOURLY_GAP=5, HOURLY_ROW_GAP=4;
+    static final float[] HOURLY_TEXT={9.5f,11};
+    /** v128: gap between the hour, icon and temperature cells; cell widths are measured (sizeHourlyCells). */
+    static final float HOURLY_CELL_GAP=7;
+    static final String[] HOURLY_HOURS={"12 AM","12 PM","23:00"}, HOURLY_TEMPS={"-10\u00B0F","100\u00B0F","-40\u00B0C","40\u00B0C"};
+    static final int HOURLY_COLOR=Color.argb(190,232,232,240);
+    /** v117: theme tint layered over the plain background (R.drawable.bg), behind all content; transparent for Signature. */
+    final ColorDrawable bgTint=new ColorDrawable(Color.TRANSPARENT);
+    GradientDrawable fieldBg;
     HomeLayout(MainActivity a) { this.a = a; }
+    void applyTheme(){ bgTint.setColor(a.theme.bgTint()); fieldBg.setColor(a.theme.surfaceFocus()); }
+    /** v118: Clock size and Status style, applied live; the pill width follows its label in setPill (showTime runs after this). */
+    void applyStatus(){
+        int s=a.launcher.clockSize();
+        a.statusPill.plain=a.launcher.statusPlain(); a.statusPill.labelSize=STATUS_TEXT[s];
+        ViewGroup.LayoutParams lp=a.statusPill.getLayoutParams(); lp.height=a.p(STATUS_H[s]); a.statusPill.setLayoutParams(lp); a.statusPill.invalidate();
+        for (int i=0;i<a.hourlyRows.length;i++) for (int j=0;j<a.hourlyRows[i].length;j++) a.ts(a.hourlyRows[i][j], HOURLY_TEXT[s]);
+        sizeHourlyCells();
+        LinearLayout.LayoutParams hl=(LinearLayout.LayoutParams)a.hourlyList.getLayoutParams(); hl.rightMargin=a.p(STATUS_TEXT[s]); a.hourlyList.setLayoutParams(hl);
+    }
+    /** v128: hour, icon and temperature cells sized to their widest content at the current text size, so the columns stay aligned but close together. */
+    void sizeHourlyCells(){
+        android.graphics.Paint pt=a.hourlyRows[0][0].getPaint();
+        float hour=0, temp=0, icon=0;
+        for (String h: HOURLY_HOURS) hour=Math.max(hour, pt.measureText(h));
+        for (String t: HOURLY_TEMPS) temp=Math.max(temp, pt.measureText(t));
+        for (int code=0; code<=99; code++) for (boolean day: new boolean[]{true,false}) icon=Math.max(icon, pt.measureText(MainActivity.wxIcon(code, day)));
+        int gap=a.p(HOURLY_CELL_GAP);
+        for (TextView[] row: a.hourlyRows) for (int j=0;j<3;j++){
+            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)row[j].getLayoutParams();
+            lp.width=Math.round(j==0?hour:j==1?icon:temp)+(j==1?0:a.p(1)); lp.leftMargin=j==0?0:gap; row[j].setLayoutParams(lp);
+        }
+    }
     void place(View v, float x, float y, float w, float hh){ FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w<0?-2:a.p(w), hh<0?-2:a.p(hh)); lp.leftMargin=a.p(x); lp.topMargin=a.p(y); a.root.addView(v, lp); }
     void build() {
         a.root = new FrameLayout(a);
-        a.root.setBackgroundResource(R.drawable.bg);
+        a.root.setBackground(new LayerDrawable(new Drawable[]{a.getDrawable(R.drawable.bg), bgTint}));
         a.root.setClipChildren(false);
 
         // v83: weather + time share one pill ("icon temp · time"), width wraps the label via setPill
+        // v118: a right-aligned column holds the pill and the hourly row under it; a.clk (fades and slides with the top bar) is the column
         a.statusPill = new PillView(a, a, "", 4, false); a.statusPill.setFocusable(false); a.statusPill.setClickable(false);
-        a.clk = a.statusPill;
-        a.root.addView(a.clk, a.lp(a.p(STATUS_MIN_W), a.p(STATUS_H), Gravity.TOP|Gravity.END, 0, a.p(17), a.p(46), 0));
+        a.hourlyRows = new TextView[MainActivity.HOURLY_SHOWN][3];
+        LinearLayout hourly = new LinearLayout(a); hourly.setOrientation(LinearLayout.VERTICAL); hourly.setGravity(Gravity.END); hourly.setVisibility(View.GONE);
+        for (int i=0;i<a.hourlyRows.length;i++) {
+            LinearLayout row=new LinearLayout(a); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
+            int[] gravities={Gravity.END|Gravity.CENTER_VERTICAL,Gravity.CENTER,Gravity.END|Gravity.CENTER_VERTICAL};
+            for(int j=0;j<3;j++) {
+                TextView cell=a.text("", HOURLY_TEXT[0], HOURLY_COLOR, "sans-serif"); cell.setGravity(gravities[j]);
+                cell.setShadowLayer(a.p(PillView.TEXT_SHADOW_R),0,a.p(PillView.TEXT_SHADOW_DY),PillView.TEXT_SHADOW);
+                a.hourlyRows[i][j]=cell; row.addView(cell,new LinearLayout.LayoutParams(-2,-2));
+            }
+            LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-2,-2); if(i>0) rowLp.topMargin=a.p(HOURLY_ROW_GAP); hourly.addView(row,rowLp);
+        }
+        LinearLayout status = new LinearLayout(a); status.setOrientation(LinearLayout.VERTICAL); status.setGravity(Gravity.END); status.setClipChildren(false);
+        status.addView(a.statusPill, new LinearLayout.LayoutParams(a.p(STATUS_MIN_W), a.p(STATUS_H[0])));
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2); hl.topMargin = a.p(HOURLY_GAP); hl.rightMargin=a.p(STATUS_TEXT[0]); status.addView(hourly, hl); a.hourlyList=hourly;
+        a.clk = status;
+        a.root.addView(a.clk, a.lp(-2, -2, Gravity.TOP|Gravity.END, 0, a.p(STATUS_TOP), a.p(STATUS_RIGHT), 0));
+        applyStatus();
 
         // Quick settings a.gear + inline options
         a.gear = new PillView(a, a, "", 5, false); a.gear.setId(View.generateViewId());
         a.gear.setOnClickListener(v->a.openDimSlide());
         a.gear.setOnFocusChangeListener((v,f)->{ if (!f && a.dimSlide) a.closeDimSlide(); });
         place(a.gear, 35, 17, 28, 28);
+        a.topSettings = new PillView(a, a, "", 8, false); a.topSettings.setOnClickListener(v->{ if(a.dimSlide)a.closeDimSlide(); a.settingsReturnView=a.topSettings; a.launcher.show(); });
+        place(a.topSettings, 71, 17, 28, 28);
         PillView search = a.searchV = new PillView(a, a, "Search", 3, false);
         search.setOnFocusChangeListener((v,f)->{ if (f && !a.dimSlide) a.expandSearch(); });
-        place(search, 71, 17, -2, 28); // width wraps the Assistant icon + label (PillView.onMeasure)
+        place(search, 107, 17, -2, 28); // width wraps the Assistant icon + label (PillView.onMeasure)
         a.searchSplit = new LinearLayout(a); a.searchSplit.setOrientation(LinearLayout.HORIZONTAL); a.searchSplit.setGravity(Gravity.CENTER_VERTICAL);
         a.searchSplit.setVisibility(View.GONE);
         a.speakV = new PillView(a, a, "", 6, false); a.typeV = new PillView(a, a, "", 7, false);
@@ -42,7 +96,7 @@ class HomeLayout {
         a.searchSplit.addView(a.speakV, new LinearLayout.LayoutParams(a.p(49), a.p(28)));
         a.searchSplit.addView(new View(a), new LinearLayout.LayoutParams(a.p(6), a.p(28)));
         a.searchSplit.addView(a.typeV, new LinearLayout.LayoutParams(a.p(49), a.p(28)));
-        place(a.searchSplit, 71, 17, -2, 28);
+        place(a.searchSplit, 107, 17, -2, 28);
         a.searchField = new EditText(a);
         a.searchField.setSingleLine(true);
         a.searchField.setHint("Search");
@@ -58,10 +112,10 @@ class HomeLayout {
         a.searchField.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         a.searchField.setMinHeight(0); a.searchField.setMinimumHeight(0);
         a.searchField.setFocusableInTouchMode(true);
-        GradientDrawable fieldBg=new GradientDrawable();
+        fieldBg=new GradientDrawable();
         fieldBg.setCornerRadius(a.p(14));
-        fieldBg.setColor(Color.argb(185,102,100,119));
         fieldBg.setStroke(1, Color.argb(40,255,255,255));
+        applyTheme();
         a.searchField.setBackground(fieldBg);
         a.searchField.setVisibility(View.GONE);
         a.searchField.setOnEditorActionListener((v,id,ev)->{
@@ -71,11 +125,11 @@ class HomeLayout {
             return true;
         });
         a.searchField.setOnFocusChangeListener((v,f)->{ if (!f) a.closeSearchField(); });
-        place(a.searchField, 71, 17, 200, 28);
+        place(a.searchField, 107, 17, 200, 28);
         a.dimBar = new PillView(a, a, "", 5, false);
         a.dimBar.setFocusable(false); a.dimBar.setClickable(false); a.dimBar.setVisibility(View.GONE);
         a.dimBar.setPivotX(a.p(100)); a.dimBar.setPivotY(a.p(14));
-        place(a.dimBar, 71, 17, 200, 28);
+        place(a.dimBar, 107, 17, 200, 28);
 
         FrameLayout hero = new FrameLayout(a); hero.setClipChildren(false);
         FrameLayout artHost = new FrameLayout(a); artHost.setClipChildren(true);
@@ -119,7 +173,7 @@ class HomeLayout {
         a.heroBtn.setOnFocusChangeListener((x,f)-> a.hero.showHeroAction(f));
         a.root.addView(hero, 0, a.lp(-1, a.p(400), Gravity.TOP, 0,0,0,0));
 
-        a.tabBar = new SegBar(a); a.tabPlay=a.tabBar.play; a.tabLive=a.tabBar.live;
+        a.tabBar = new SegBar(a); a.tabPlay=a.tabBar.play;
         place(a.tabBar, 35, 298, -2, 31);
 
         // Cards row: 5-tile viewport; clip off so scale+glow can draw; 6th hidden by alpha
@@ -144,7 +198,7 @@ class HomeLayout {
         a.grid.buildHomeGrid();
 
         a.setContentView(a.root);
-        a.h.post(()->{ if (a.tabPlay.getVisibility()==View.VISIBLE) a.tabPlay.requestFocus(); else a.tabLive.requestFocus(); });
+        a.h.post(()->{ if (a.tabBar.getVisibility()==View.VISIBLE) a.tabBar.hi().requestFocus(); else a.focus.focusHomeApp(); });
     
     }
 }

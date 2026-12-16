@@ -2,11 +2,15 @@ package com.chris.shieldhome;
 
 import android.content.*;
 import android.graphics.*;
+import android.net.Uri;
 import android.media.MediaPlayer;
 import android.os.*;
 import android.view.*;
+import android.widget.ImageView;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * v83: wallpaper behind everything, sourced from Aerial Views through its exported Projectivy
@@ -16,6 +20,7 @@ import java.util.List;
  */
 // Projectivy plugin API: wallpaper-provider api v1 (IWallpaperProviderService getWallpapers/getPreferences/setPreferences), as exported by Aerial Views 1.8.5.
 class WallpaperController implements TextureView.SurfaceTextureListener {
+    static class Source { final String pkg,label; final boolean current,locked; Source(String pkg,String label,boolean current,boolean locked){this.pkg=pkg;this.label=label;this.current=current;this.locked=locked;} }
     static final String AERIAL_PKG="com.neilturner.aerialviews", PLUGIN_ACTION="tv.projectivy.plugin.WALLPAPER_PROVIDER";
     static final String PLUGIN_DESC="tv.projectivy.plugin.wallpaperprovider.api.IWallpaperProviderService";
     static final int TX_GET_WALLPAPERS=IBinder.FIRST_CALL_TRANSACTION, EVENT_TIME_ELAPSED=1, TYPE_VIDEO=4, MAX_ITEMS=500, MAX_REBINDS=1;
@@ -36,15 +41,19 @@ class WallpaperController implements TextureView.SurfaceTextureListener {
     static final long ARROW_PRESS_MS=90, ARROW_RELEASE_MS=180;
     /** Locked = the current video loops; the locked URI is remembered so it comes back after a restart. */
     static final String PREF_LOCK="wall_locked", PREF_LOCK_URI="wall_lock_uri";
+    static final String PREF_WALL_SRC="wall_src", PREF_WALL_PHOTO="wall_photo_uri", PHOTO="@photo", DARK="@dark", IMAGE_MIME="image/*";
+    static final String PHOTO_LABEL="Your photo", DARK_LABEL="Dark", AERIAL_LABEL="Aerial Views";
     final MainActivity a;
     LockButton lock, prev, nextBtn; LockButton[] row;
-    TextureView view; View scrim; Surface surface; MediaPlayer mp; final List<String> uris=new ArrayList<>(); int idx, fails, resumePos, rebinds; boolean bound, visible, prepared;
+    TextureView view; ImageView photoView; View scrim; Surface surface; MediaPlayer mp; final List<String> uris=new ArrayList<>(); int idx, fails, resumePos, rebinds; boolean bound, visible, prepared; String boundPackage=""; int photoGen;
     WallpaperController(MainActivity a){ this.a=a; }
 
     void build(){
         view=new TextureView(a); view.setAlpha(0f); view.setFocusable(false); view.setClickable(false); // stays attached (never GONE) so its surface survives toggles
         view.setSurfaceTextureListener(this);
         a.root.addView(view, 0, new android.widget.FrameLayout.LayoutParams(-1,-1));
+        photoView=new ImageView(a); photoView.setScaleType(ImageView.ScaleType.CENTER_CROP); photoView.setVisibility(View.GONE); photoView.setFocusable(false);
+        a.root.addView(photoView, 0, new android.widget.FrameLayout.LayoutParams(-1,-1));
         scrim=new View(a){
             final Paint sp=new Paint(); { sp.setDither(true); }
             @Override protected void onSizeChanged(int w, int h, int ow, int oh){ sp.setShader(scrimShader(h)); }
@@ -69,8 +78,10 @@ class WallpaperController implements TextureView.SurfaceTextureListener {
     boolean lockShown(){ return lock!=null && lock.getVisibility()==View.VISIBLE; }
     /** Lock button exists (focusable, transparent until focused) only while the wallpaper is on (featured card off). */
     void syncLock(boolean on){
+        on=on && providerPackage()!=null;
+        lock.setFocusable(on && !this.a.grid.behindLocked());
         if (on==lockShown()) return;
-        lock.animate().cancel(); lock.setFocusable(on);
+        lock.animate().cancel();
         if (!on && lock.isFocused()) a.focus.tabV().requestFocus();
         for (LockButton v: row){ v.animate().cancel(); v.setAlpha(0f); v.setVisibility(on?View.VISIBLE:View.GONE); }
     }
@@ -113,12 +124,46 @@ class WallpaperController implements TextureView.SurfaceTextureListener {
 
     /** Pref changed or home became visible: show + play when on, stop + release when off. */
     void apply(){
-        syncLock(a.settings.wallOn());
+        String src=resolvedSource(); String pkg=providerPackage();
+        boolean provider=pkg!=null;
+        syncLock(a.settings.wallOn() && provider);
+        if(provider&&!pkg.equals(boundPackage)){unbind();uris.clear();idx=0;fails=0;boundPackage=pkg;stop();}
+        else if(!provider){unbind();boundPackage="";uris.clear();}
         boolean on=a.settings.wallOn() && visible;
-        if (!on){ stop(); return; }
+        if (on && !provider && PHOTO.equals(src)){ stop(); loadPhoto(); return; }
+        photoGen++; photoView.setVisibility(View.GONE); // any pending photo decode is dropped
+        if (!on || !provider){ stop(); return; }
         fails=0;
         if (uris.isEmpty()) fetch(); else play();
     }
+    /** The saved photo couldn't be read: Dark until a photo is picked again. */
+    boolean photoFailed;
+    String source(){ return a.prefs().getString(PREF_WALL_SRC, ""); }
+    String photoUri(){ return a.prefs().getString(PREF_WALL_PHOTO, null); }
+    /** Saved source, with locked non-free choices treated as unset; unset = Aerial Views and a missing photo or uninstalled provider = Dark (shown, not saved). */
+    String resolvedSource(){String src=source();if(!a.unlock.on()&&!DARK.equals(src)&&!AERIAL_PKG.equals(src))src="";if(src.isEmpty())src=AERIAL_PKG;if(PHOTO.equals(src))return photoUri()==null||photoFailed?DARK:PHOTO;if(DARK.equals(src))return DARK;return hasProvider(src)?src:DARK;}
+    List<Source> sources(){
+        String active=resolvedSource();
+        List<Source> out=new ArrayList<>();
+        for(android.content.pm.ResolveInfo ri:providers()){String pkg=ri.serviceInfo.packageName;out.add(new Source(pkg,providerLabel(pkg,ri),pkg.equals(active),!a.unlock.on()&&!AERIAL_PKG.equals(pkg)));}
+        out.add(new Source(PHOTO,PHOTO_LABEL,PHOTO.equals(active),!a.unlock.on()));out.add(new Source(DARK,DARK_LABEL,DARK.equals(active),false));return out;
+    }
+    boolean hasProvider(String pkg){for(android.content.pm.ResolveInfo ri:providers())if(pkg.equals(ri.serviceInfo.packageName))return true;return false;}
+    /** Provider package in effect (installed), or null for photo/Dark/uninstalled. */
+    String providerPackage(){ String src=resolvedSource(); return PHOTO.equals(src)||DARK.equals(src)?null:src; }
+    String providerLabel(String pkg, android.content.pm.ResolveInfo ri){ return AERIAL_PKG.equals(pkg)?AERIAL_LABEL:String.valueOf(ri.serviceInfo.applicationInfo.loadLabel(a.pm)); }
+    List<android.content.pm.ResolveInfo> providers(){
+        Map<String,android.content.pm.ResolveInfo> found=new LinkedHashMap<>();
+        try { for(android.content.pm.ResolveInfo ri:a.pm.queryIntentServices(new Intent(PLUGIN_ACTION),0)) if(ri.serviceInfo!=null && ri.serviceInfo.applicationInfo!=null) found.put(ri.serviceInfo.packageName,ri); } catch(Exception ignored){}
+        List<android.content.pm.ResolveInfo> out=new ArrayList<>(found.values());
+        java.util.Collections.sort(out,(x,y)->String.CASE_INSENSITIVE_ORDER.compare(String.valueOf(x.serviceInfo.applicationInfo.loadLabel(a.pm)),String.valueOf(y.serviceInfo.applicationInfo.loadLabel(a.pm))));
+        return out;
+    }
+    String currentLabel(){ String src=resolvedSource(); if(PHOTO.equals(src))return PHOTO_LABEL; if(DARK.equals(src))return DARK_LABEL; for(android.content.pm.ResolveInfo ri:providers())if(src.equals(ri.serviceInfo.packageName))return providerLabel(src,ri); return DARK_LABEL; }
+    void setSource(String src){ a.prefs().edit().putString(PREF_WALL_SRC,src).apply(); apply(); }
+    void pickPhoto(){ Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(IMAGE_MIME); if(i.resolveActivity(a.pm)==null)return; try{a.startActivityForResult(i,MainActivity.REQ_WALL_PHOTO);}catch(ActivityNotFoundException ignored){} }
+    void photoResult(int result,Intent data){ if(result!=android.app.Activity.RESULT_OK||data==null||data.getData()==null)return; Uri uri=data.getData(); try{a.getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception e){android.util.Log.i("ShieldHome","wallpaper photo: no persistable permission");} String old=photoUri(); if(old!=null&&!old.equals(uri.toString()))try{a.getContentResolver().releasePersistableUriPermission(Uri.parse(old),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){} a.prefs().edit().putString(PREF_WALL_PHOTO,uri.toString()).putString(PREF_WALL_SRC,PHOTO).apply(); photoFailed=false; apply(); }
+    void loadPhoto(){ String value=photoUri(); if(value==null||photoFailed){photoView.setVisibility(View.GONE);scrim.setAlpha(0f);return;} final int gen=++photoGen; final Uri uri=Uri.parse(value); android.util.DisplayMetrics dm=a.getResources().getDisplayMetrics(); final int w=Math.max(1,dm.widthPixels), h=Math.max(1,dm.heightPixels); a.pool.execute(()->{ Bitmap b=null; try{ BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true; try(java.io.InputStream in=a.getContentResolver().openInputStream(uri)){BitmapFactory.decodeStream(in,null,o);} int sample=1;while(o.outWidth/sample>w*2||o.outHeight/sample>h*2)sample*=2; o=new BitmapFactory.Options();o.inSampleSize=sample;try(java.io.InputStream in=a.getContentResolver().openInputStream(uri)){b=BitmapFactory.decodeStream(in,null,o);} }catch(Exception ignored){} final Bitmap bmp=b; a.h.post(()->{if(gen!=photoGen||!visible||!a.settings.wallOn())return;if(bmp==null){photoFailed=true;photoView.setVisibility(View.GONE);scrim.setAlpha(0f);if(a.launcher!=null)a.launcher.reload();return;}photoView.setImageBitmap(bmp);photoView.setVisibility(View.VISIBLE);photoView.setAlpha(1f);scrim.setAlpha(1f);});}); }
     void onResume(){ visible=true; apply(); }
     /** Another app in front (onStop, not onPause, so a Home press on home never touches playback): free the hardware decoder entirely
      *  (remember where we were); apply() on resume rebuilds the player and fades back in. */
@@ -127,18 +172,20 @@ class WallpaperController implements TextureView.SurfaceTextureListener {
 
     final ServiceConnection conn=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n, IBinder b){
-            try { a.pool.execute(()->{ List<String> got=query(b); a.h.post(()->{ unbind(); rebinds=0; uris.clear(); uris.addAll(got); int li=uris.indexOf(a.prefs().getString(PREF_LOCK_URI, null)); if (locked() && li>=0) idx=li; /* locked video no longer offered: keep the shuffled idx, onPrepared re-locks to whatever plays */ android.util.Log.i("ShieldHome","wallpaper aerial items="+got.size()); if (visible && a.settings.wallOn()) play(); }); }); } catch (java.util.concurrent.RejectedExecutionException x){ unbind(); }
+            if(!n.getPackageName().equals(providerPackage())||!n.getPackageName().equals(boundPackage))return;
+            try { a.pool.execute(()->{ List<String> got=query(b); a.h.post(()->{ if(!n.getPackageName().equals(providerPackage())||!n.getPackageName().equals(boundPackage))return; unbind(); rebinds=0; uris.clear(); uris.addAll(got); int li=uris.indexOf(a.prefs().getString(PREF_LOCK_URI, null)); if (locked() && li>=0) idx=li; android.util.Log.i("ShieldHome","wallpaper provider items="+got.size()); if (visible && a.settings.wallOn()) play(); }); }); } catch (java.util.concurrent.RejectedExecutionException x){ if(n.getPackageName().equals(boundPackage))unbind(); }
         }
         /** Provider process died; the binding stays registered and reconnects, so keep `bound` until unbind() runs. */
         @Override public void onServiceDisconnected(ComponentName n){}
         @Override public void onBindingDied(ComponentName n){ unbind(); if (rebinds++<MAX_REBINDS && uris.isEmpty() && visible && a.settings.wallOn()) fetch(); }
-        @Override public void onNullBinding(ComponentName n){ unbind(); android.util.Log.i("ShieldHome","wallpaper: Aerial Views provider returned no binder"); }
+        @Override public void onNullBinding(ComponentName n){ unbind(); android.util.Log.i("ShieldHome","wallpaper: provider returned no binder"); }
     };
     void fetch(){
         if (bound) return;
-        Intent i=new Intent(PLUGIN_ACTION).setPackage(AERIAL_PKG);
+        String pkg=providerPackage(); if(pkg==null)return;
+        Intent i=new Intent(PLUGIN_ACTION).setPackage(pkg);
         try { bound=a.bindService(i, conn, Context.BIND_AUTO_CREATE); } catch (Exception e){ bound=false; }
-        if (!bound) android.util.Log.i("ShieldHome","wallpaper: Aerial Views provider unavailable");
+        if (!bound) android.util.Log.i("ShieldHome","wallpaper: provider unavailable "+pkg);
     }
     void unbind(){ if (bound){ try { a.unbindService(conn); } catch (Exception e){} bound=false; } }
 

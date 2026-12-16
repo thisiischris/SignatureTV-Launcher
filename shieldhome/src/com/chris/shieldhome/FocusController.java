@@ -12,7 +12,7 @@ class FocusController {
     final int[] lastIdx = new int[16];
     int lastCardX;
     int savedSec = -1, savedIdx = 0;
-    /** App-grid tiles are restored by identity (tile tag = package), so a rebuilt or reordered grid still lands on the launched app. */
+    /** App-grid tiles are restored by identity (tile tag = package, or "folder:<id>" for a folder tile), so a rebuilt or reordered grid still lands on the launched app. */
     String savedKey;
     boolean backLong, pendingRestore;
     /** v91: held Left/Right in the app grid repeats at the system rate (~50 ms), which crosses a 6-app row in ~0.25 s and reads as a snap
@@ -60,13 +60,16 @@ class FocusController {
         } catch (Exception e) {}
     }
 
+    /** The app menu, an open folder or the settings panel (v121: also across a file picker's resume) owns focus; restores wait until it closes. */
+    boolean overlayOpen() { return a.appMenu != null || a.folders.overlay != null || a.launcher.open; }
+
     /** Posted requestFocus after layout. */
     void restore() {
-        if (savedSec < 0 || a.appMenu != null) return;
+        if (savedSec < 0 || overlayOpen()) return;
         if (savedView() == null) return;
         a.root.post(() -> { // resolve after layout so a rebuild in between can't leave us holding a detached view
             View t = savedView();
-            if (t == null || a.appMenu != null) return;
+            if (t == null || overlayOpen()) return;
             t.setFocusable(true);
             if (savedSec == 3 && a.cardScroll != null) a.cardScroll.scrollTo(lastCardX, 0);
             t.requestFocus();
@@ -85,7 +88,7 @@ class FocusController {
 
     boolean restoreNow() {
         if (savedSec < 0) return false;
-        if (a.appMenu != null || a.editMode) return false;
+        if (overlayOpen() || a.editMode) return false;
         resolveKey();
         if (savedSec >= 5 && !a.drawerOpen) {
             int sec = savedSec, idx = savedIdx; String key = savedKey;
@@ -106,13 +109,11 @@ class FocusController {
         int k = e.getKeyCode();
         boolean v = k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN;
         boolean hz = k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
-        if (!(v || hz) || a.homeGrid == null || a.appMenu != null || a.editMode || a.dragIdx >= 0)
+        if (!(v || hz) || a.homeGrid == null || overlayOpen() || a.editMode || a.dragIdx >= 0) // an open folder keeps the platform's d-pad search, confined to it by lockBehind
             return false;
         if (a.searchTyping && hz) return false;
         View f = a.getCurrentFocus();
         if (f == null) return e.getAction() == KeyEvent.ACTION_DOWN && restoreNow(); // focus lost to a rebuild: recover instead of a dead d-pad
-        if (f == a.settings.icon && k == KeyEvent.KEYCODE_DPAD_UP)
-            return e.getAction() != KeyEvent.ACTION_DOWN || a.settings.iconKey(); // Up from the menu goes to the dim pill
         int sec = secOf(f);
         if (sec < 0) return false;
         if (e.getAction() != KeyEvent.ACTION_DOWN) return false; // ponytail: let ACTION_UP through
@@ -135,7 +136,6 @@ class FocusController {
         }
         if (t != null && t != f) {
             if (t == a.heroBtn) { t.setVisibility(View.VISIBLE); t.setFocusable(true); }
-            if (t == a.settings.icon) { a.settings.focusIcon(); return true; }
             t.requestFocus();
             if (t.getParent() == a.homeGrid){
                 int i = a.homeGrid.indexOfChild(t);
@@ -150,10 +150,11 @@ class FocusController {
     /** Overlays close themselves. Returns true if consumed (not the home short/long path). */
     boolean closeOverlay() {
         if (a.appMenu != null) { a.grid.closeMenu(); return true; }
+        if (a.folders.overlay != null) { a.folders.close(); return true; }
         if (a.searchTyping) { a.closeSearchField(); if (a.searchV!=null) a.searchV.requestFocus(); return true; }
         if (a.dimSlide) { a.closeDimSlide(); return true; }
         if (a.editMode || a.dragIdx >= 0) { a.grid.exitEdit(); return true; }
-        if (a.drawerOpen) { a.grid.setDrawer(false); focusHomeApp(); return true; }
+        if (a.drawerOpen) { a.grid.setDrawer(false); focusHomeTab(); return true; }
         return false;
     }
 
@@ -168,7 +169,7 @@ class FocusController {
         if (k != KeyEvent.KEYCODE_BACK || closeOverlay()) return k == KeyEvent.KEYCODE_BACK;
         backLong = true;
         android.util.Log.i("ShieldHome", "back long -> settings");
-        try { a.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception x) {}
+        a.openAndroidSettings();
         return true;
     }
 
@@ -194,6 +195,14 @@ class FocusController {
                 return;
             }
         }
+        focusHomeTab();
+    }
+
+    void focusHomeTab() {
+        if (a.tabBar != null && a.tabBar.getVisibility() == View.VISIBLE) {
+            if (a.tabBar.play.getVisibility() == View.VISIBLE) { a.tabBar.play.requestFocus(); return; }
+            for (View pill : a.tabBar.pills) if (pill.getVisibility() == View.VISIBLE) { pill.requestFocus(); return; }
+        }
         focusHomeApp();
     }
 
@@ -215,12 +224,12 @@ class FocusController {
         List<View> o = new ArrayList<>();
         if (sec == 0) {
             if (a.gear != null) o.add(a.gear);
+            if (a.topSettings != null) o.add(a.topSettings);
             if (a.searchOpen){ if (a.speakV!=null) o.add(a.speakV); if (a.typeV!=null) o.add(a.typeV); }
             else if (a.searchTyping && a.searchField!=null) o.add(a.searchField);
             else if (a.searchV != null && a.searchV.getVisibility() == View.VISIBLE) o.add(a.searchV);
-            if (a.settings.icon != null) o.add(a.settings.icon); // menu sits at the end of the top-bar row (Right from Search)
         } else if (sec == 1) { if (a.heroShown() && a.heroBtn != null) o.add(a.heroBtn); else if (a.wallpaper.lockShown()) o.add(a.wallpaper.lock); }
-        else if (sec == 2) { if (a.tabPlay.getVisibility()==View.VISIBLE) o.add(a.tabPlay); o.add(a.tabLive); }
+        else if (sec == 2) { if (a.tabBar.getVisibility()==View.VISIBLE) for (int i = 0; i < a.tabBar.getChildCount(); i++) addVisibleFocusable(o, a.tabBar.getChildAt(i)); }
         else if (sec == 3) {
             for (int i = 0; i < a.cardRow.getChildCount(); i++) {
                 View c = a.cardRow.getChildAt(i);
@@ -255,10 +264,9 @@ class FocusController {
     int secOf(View f) {
         if (a.homeGrid == null || a.cardRow == null) return -1;
         for (View x = f; x != null; x = x.getParent() instanceof View ? (View) x.getParent() : null) {
-            if (x == a.gear || x == a.searchV || x == a.speakV || x == a.typeV || x == a.searchField) return 0;
-            if (x == a.settings.icon) return 0;
+            if (x == a.gear || x == a.topSettings || x == a.searchV || x == a.speakV || x == a.typeV || x == a.searchField) return 0;
             if (x == a.heroG || x == a.wallpaper.lock) return 1;
-            if (x == a.tabPlay || x == a.tabLive) return 2;
+            if (x.getParent() == a.tabBar) return 2;
             if (x.getParent() == a.cardRow) return 3;
             if (x.getParent() == a.homeGrid) return 4 + a.homeGrid.indexOfChild(x) / 6;
         }
@@ -266,16 +274,13 @@ class FocusController {
     }
 
     int topIdx(View v) {
-        if (v == a.gear) return 0;
-        if (v == a.searchV || v == a.speakV || v == a.searchField) return 1;
-        if (v == a.typeV) return 2;
-        return -1;
+        return secItems(0).indexOf(v);
     }
     View savedView() {
         resolveKey();
         if (savedSec == 0) {
-            if (savedIdx == 0) return a.gear;
-            return a.searchV;
+            List<View> top=secItems(0);
+            return top.isEmpty()?null:top.get(Math.min(savedIdx,top.size()-1));
         }
         List<View> it = secItems(savedSec);
         int s2 = savedSec;
@@ -283,7 +288,7 @@ class FocusController {
         if (it.isEmpty()) return null;
         return it.get(Math.min(savedIdx, it.size() - 1));
     }
-    View tabV() { return a.tab == 0 && a.tabPlay.getVisibility()==View.VISIBLE ? a.tabPlay : a.tabLive; }
+    View tabV() { return a.tabBar.hi(); }
     View topTarget() { return a.searchOpen && a.speakV!=null ? a.speakV : (a.searchV!=null && a.searchV.getVisibility()==View.VISIBLE ? a.searchV : a.gear); }
 
     View navTarget(View f, int sec, boolean up) {
@@ -310,11 +315,12 @@ class FocusController {
     String name(View v) {
         if (v == a.gear) return "gear";
         if (v == a.searchV || v == a.searchField) return "search";
+        if (v == a.topSettings) return "settings";
         if (v == a.speakV) return "speak";
         if (v == a.typeV) return "type";
         if (v == a.heroG || v == a.heroBtn) return "hero";
         if (v == a.tabPlay) return "tabPlay";
-        if (v == a.tabLive) return "tabLive";
+        if (v.getParent() == a.tabBar) return "tab" + a.tabBar.indexOfChild(v);
         if (v.getParent() == a.cardRow) return "card" + a.cardRow.indexOfChild(v);
         if (v.getParent() == a.homeGrid) return "app" + a.homeGrid.indexOfChild(v);
         return v.getClass().getSimpleName();

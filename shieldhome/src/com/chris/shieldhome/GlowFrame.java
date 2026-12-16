@@ -9,12 +9,17 @@ import android.widget.*;
 class GlowFrame extends FrameLayout {
         /** v87: colour halo on focus, tinted from the tile's own content: peak alpha, sample size for the colour read, vertical nudge (units). */
         static final int HALO_ALPHA=105, SAMPLE_W=32, SAMPLE_H=18; static final float HALO_DY=3f;
-        final MainActivity activity; FrameLayout inner; float radius; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
+        static final float TILE_HIGHLIGHT_GAP=1.5f, TILE_HIGHLIGHT_STROKE=1.5f, TILE_HIGHLIGHT_FADE=12f;
+        static final int TILE_HIGHLIGHT_ALPHA=255, TILE_HIGHLIGHT_PEAK_ALPHA=115, TILE_HIGHLIGHT_OUTLINE_ALPHA=230;
+        final MainActivity activity; FrameLayout inner; float radius; boolean appTile, inFolder, dropHover; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG), tileHighlightPaint=new Paint(Paint.ANTI_ALIAS_FLAG), tileGlowPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm, tileGlowBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
         Bitmap sample; Canvas sampleC;
         GlowFrame(MainActivity activity, Context c, FrameLayout in, float r){ super(c); this.activity=activity; inner=in; radius=r; setClipChildren(false); setClipToPadding(false); setClipToOutline(false); setWillNotDraw(false); setLayerType(View.LAYER_TYPE_NONE, null); forceHasOverlappingRendering(false);
             shPad=activity.p(48);
             addView(in, new FrameLayout.LayoutParams(-1,-1));
             in.setLayerType(View.LAYER_TYPE_HARDWARE, null); }
+        void markAppTile(){ markAppTile(false); }
+        void markAppTile(boolean inFolder){ appTile=true; this.inFolder=inFolder; setDefaultFocusHighlightEnabled(false); }
+        static int tileHighlightPad(MainActivity a){ return a.p(TILE_HIGHLIGHT_GAP+TILE_HIGHLIGHT_STROKE)+a.p(TILE_HIGHLIGHT_FADE); }
         void warm(int w, int h){ if (w<=0||h<=0) return; shBm=activity.shadowBmp(w,h,radius); haloBm=activity.haloBmp(w,h,radius); }
         void syncHalo(){ invalidate(); }
         /** Re-read the tile's colour (called as focus arrives, so video cards pick up their current thumbnail). */
@@ -28,15 +33,23 @@ class GlowFrame extends FrameLayout {
             finally { sampleC.restoreToCount(save); }
             tint=activity.glowColor(sample);
         }
-        @Override protected void onSizeChanged(int w, int h, int ow, int oh){ super.onSizeChanged(w,h,ow,oh); shBm=null; haloBm=null; if (w>0&&h>0) warm(w,h); }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh){ super.onSizeChanged(w,h,ow,oh); shBm=null; haloBm=null; tileGlowBm=null; if (w>0&&h>0) warm(w,h); }
         @Override public void draw(Canvas c){
             float g=glow*fade;
             if (g>0.02f){
-                if (shBm==null) shBm=activity.shadowBmp(getWidth(),getHeight(),radius);
-                if (shBm!=null){ sp.setAlpha((int)(160*g)); c.drawBitmap(shBm,-shPad,-shPad+activity.p(19),sp); }
-                if (haloBm==null) haloBm=activity.haloBmp(getWidth(),getHeight(),radius);
-                if (haloBm!=null){ hp.setColor(tint); hp.setAlpha((int)(HALO_ALPHA*g)); /* ALPHA_8 mask: drawn in the paint colour */ c.drawBitmap(haloBm,-shPad,-shPad+activity.p(HALO_DY),hp); }
+                if (!inFolder){ if (shBm==null) shBm=activity.shadowBmp(getWidth(),getHeight(),radius); if (shBm!=null){ sp.setAlpha((int)(160*g)); c.drawBitmap(shBm,-shPad,-shPad+activity.p(19),sp); } }
+                if (!appTile){ if (haloBm==null) haloBm=activity.haloBmp(getWidth(),getHeight(),radius); if (haloBm!=null){ hp.setColor(tint); hp.setAlpha((int)(HALO_ALPHA*g)); c.drawBitmap(haloBm,-shPad,-shPad+activity.p(HALO_DY),hp); } }
             }
             super.draw(c);
+            if (appTile && (dropHover || isFocused() && activity.prefs().getBoolean(LauncherSettings.PREF_ICON_HIGHLIGHT,false))) drawTileHighlight(c,Math.max(0f,Math.min(1f,glow*fade)));
+        }
+        void drawTileHighlight(Canvas c,float amount){
+            if (amount<=0f) return;
+            float gap=activity.p(TILE_HIGHLIGHT_GAP), stroke=activity.p(TILE_HIGHLIGHT_STROKE), inset=gap+stroke/2f;
+            int color=activity.theme.accentColor();
+            if (tileGlowBm==null) tileGlowBm=activity.tileGlowBmp(getWidth(),getHeight(),radius);
+            if (tileGlowBm!=null){ int pad=tileHighlightPad(activity); tileGlowPaint.setColor(color); tileGlowPaint.setAlpha((int)(TILE_HIGHLIGHT_ALPHA*amount)); c.drawBitmap(tileGlowBm,-pad,-pad,tileGlowPaint); }
+            tileHighlightPaint.setStyle(Paint.Style.STROKE); tileHighlightPaint.setStrokeWidth(stroke); tileHighlightPaint.setColor((color&0x00ffffff)|((int)(TILE_HIGHLIGHT_OUTLINE_ALPHA*amount)<<24));
+            c.drawRoundRect(-inset,-inset,getWidth()+inset,getHeight()+inset,radius+inset,radius+inset,tileHighlightPaint);
         }
     }

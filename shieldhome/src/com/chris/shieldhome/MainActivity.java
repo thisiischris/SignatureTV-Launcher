@@ -16,13 +16,16 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class MainActivity extends Activity {
+    static final int REQ_WALL_PHOTO=7103;
+    static final int REQ_TV_LISTINGS=7104;
+    static final String PERM_TV_LISTINGS="android.permission.READ_TV_LISTINGS";
     // All geometry is in mockup pixels (1024x576 reference), scaled to the real screen.
     float u; PackageManager pm; FrameLayout root; LinearLayout cardRow; HorizontalScrollView cardScroll; FrameLayout cardWrap; View clk;
-    SegBar tabBar; TextView tabPlay, tabLive; int tab = 0; Handler h = new Handler(Looper.getMainLooper());
+    SegBar tabBar; TextView tabPlay; int tab = 0; Handler h = new Handler(Looper.getMainLooper());
     static final int TILE = Color.argb(34, 255, 255, 255), FOCUS = Color.rgb(64, 156, 255), BG = Color.rgb(8, 8, 16);
     static final int HERO_SCRIM_RGB=0x050507; // darker than BG 0x080810 so the wash doesn't read as wallpaper
     static final float HERO_LEFT_FADE=0.24f;
-    static final int TILE_R = 11;
+    static final int TILE_R = 11, TILE_FG = Color.rgb(230,229,236); // TILE_FG: icon-tile label and drawn icon
     static final long HERO_ROTATE_MS = 16000;
     final android.view.animation.DecelerateInterpolator focusInterpolator = new android.view.animation.DecelerateInterpolator();
     static final float APP_FOCUS=1.12f, APP_HOLD=1.15f, APP_W=142.5f, APP_H=78.5f, APP_HG=19.8f, APP_VG=21f, APP_GRID_Y=467.5f; // v89: calmer focus growth (was 1.20/1.23; hold stays 0.03 above focus)
@@ -32,10 +35,11 @@ public class MainActivity extends Activity {
 
     FrameLayout.LayoutParams lp(int w,int h,int g,int l,int t,int r,int b){ FrameLayout.LayoutParams x=new FrameLayout.LayoutParams(w,h,g); x.setMargins(l,t,r,b); return x; }
     java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
-    ImageLoader images; FocusController focus; TvData tv; NetData net; CardsController cards; HeroController hero; SearchDimController searchDim; AppGridController grid; HomeLayout layout;
+    ImageLoader images; FocusController focus; TvData tv; NetData net; CardsController cards; HeroController hero; SearchDimController searchDim; AppGridController grid; FolderController folders; HomeLayout layout; PinLock pin; Backup backup;
     java.util.concurrent.Future<?> dataFut; int dataGen, heroLoadGen;
     List<String[]> appsCache, fullOrder=new ArrayList<>();
     List<Object[]> featuredCache, wnPickCache;
+    boolean tvListingsPermissionAsked;
     
     String homeBindSig="";
     final Object heroLock=new Object(); Object[] heroOnScreen;
@@ -49,6 +53,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
         pm = getPackageManager();
+        unlock = new Unlock(this);
         images = new ImageLoader(this, pool, h);
         focus = new FocusController(this);
         tv = new TvData(this);
@@ -57,33 +62,42 @@ public class MainActivity extends Activity {
         hero = new HeroController(this);
         searchDim = new SearchDimController(this);
         grid = new AppGridController(this);
+        folders = new FolderController(this);
         settings = new SettingsController(this);
+        launcher = new LauncherSettings(this);
+        pin = new PinLock(this);
+        backup = new Backup(this);
         wallpaper = new WallpaperController(this);
         layout = new HomeLayout(this);
         prefs().edit().remove("heromode").remove("featured").apply(); // v9: card mode removed
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         DisplayMetricsHolder();
+        theme.load(prefs(), unlock.on());
         kickData(false);
         layout.build();
         wallpaper.build();
         settings.build();
+        launcher.build();
         IntentFilter pf = new IntentFilter(); pf.addAction(Intent.ACTION_PACKAGE_REMOVED); pf.addAction(Intent.ACTION_PACKAGE_ADDED); pf.addAction(Intent.ACTION_PACKAGE_CHANGED); pf.addDataScheme("package");
         if (Build.VERSION.SDK_INT>=33) registerReceiver(pkgRx, pf, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(pkgRx, pf);
+        unlock.connect();
     }
     final BroadcastReceiver pkgRx = new BroadcastReceiver(){ @Override public void onReceive(Context c, Intent i){
         String pkg = i.getData()==null?null:i.getData().getSchemeSpecificPart(); boolean repl = i.getBooleanExtra(Intent.EXTRA_REPLACING,false);
         android.util.Log.i("ShieldHome","pkg "+i.getAction()+" "+pkg+" repl="+repl);
         final boolean removed = Intent.ACTION_PACKAGE_REMOVED.equals(i.getAction()) && !repl && pkg!=null;
         if (removed){
+            folders.forget(pkg);
+            wallpaper.apply();
             Runnable home = ()->{ appsCache=null; kickData(true); };
             if (!editMode && dragIdx<0) grid.fadeRemove(homeGrid, pkg, home); else home.run();
             return; }
-        h.postDelayed(()->{ appsCache=null; kickData(true); }, 150); } };
+        h.postDelayed(()->{ appsCache=null; kickData(true); wallpaper.apply(); }, 150); } };
     @Override protected void onDestroy(){
         dataGen++; heroLoadGen++;
         try { unregisterReceiver(pkgRx); } catch (Exception e){}
-        if (settings!=null) settings.stop();
         if (wallpaper!=null) wallpaper.onDestroy();
+        if (unlock!=null) unlock.onDestroy();
         pool.shutdownNow();
         if (searchDim!=null) searchDim.stopDimCallbacks();
         if (heroDots!=null) heroDots.stop();
@@ -92,23 +106,36 @@ public class MainActivity extends Activity {
     void DisplayMetricsHolder(){ android.util.DisplayMetrics m = new android.util.DisplayMetrics(); getWindowManager().getDefaultDisplay().getRealMetrics(m); u = m.widthPixels/1024f; }
     @Override protected void onResume(){
         super.onResume();
+        if (!tvListingsPermissionAsked){
+            tvListingsPermissionAsked=true;
+            if (checkSelfPermission(PERM_TV_LISTINGS)!=PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{PERM_TV_LISTINGS},REQ_TV_LISTINGS);
+        }
         focus.prepare();
         if (appsCache==null){ if (dataFut==null) kickData(false); awaitData(); }
         bindFromCache();
         hero.resumeRotate();
         wallpaper.onResume();
+        unlock.onResume();
         if (!editMode) grid.resetAllLifts(false, null);
         kickData(true);
         tick(); showWeather(); weatherTick(); applyDim();
     }
-    @Override protected void onPause(){ if (editMode) grid.exitEdit(); super.onPause(); focus.save(); h.removeCallbacks(this::tick); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if (requestCode==REQ_TV_LISTINGS && grantResults.length>0 && grantResults[0]==PackageManager.PERMISSION_GRANTED){ appsCache=null; kickData(true); }
+    }
+    @Override protected void onPause(){ if (editMode) grid.exitEdit(); folders.close(); pin.close(); super.onPause(); focus.save(); h.removeCallbacks(tickRun); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
     @Override protected void onStop(){ super.onStop(); wallpaper.onStop(); }
+    /** v121: the file picked for a settings backup or restore (Backup). */
+    @Override protected void onActivityResult(int req, int res, Intent data){ super.onActivityResult(req, res, data); if(req==REQ_WALL_PHOTO){wallpaper.photoResult(res,data);if(res==RESULT_OK&&launcher.sub!=null)launcher.closeSub();} backup.onResult(req, res, data); }
     boolean heroShown(){ return heroG!=null && heroG.getVisibility()==View.VISIBLE; }
     @Override protected void onNewIntent(Intent i){ super.onNewIntent(i); focus.restoreNow(); }
     boolean editLp=false;
     @Override public void onWindowFocusChanged(boolean has){ super.onWindowFocusChanged(has); if (!has && dimSlide) closeDimSlide(); }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
-        if (settings.open) return settings.key(e);
+        if (pin.showing()) return pin.key(e);
+        if (launcher.open) return launcher.key(e);
         if (dimSlide) return grid.dimSlideKey(e);
         if (appMenu!=null) return grid.menuKey(e);
         // v17: in edit mode a long-press on a home row tile does nothing (no drag, no click on release)
@@ -132,20 +159,47 @@ public class MainActivity extends Activity {
     boolean searchOpen, searchTyping;
     void expandSearch(){ searchDim.expandSearch(); }
     void maybeCollapseSearch(){ searchDim.maybeCollapseSearch(); }
-    void showKb(){ searchDim.showKb(); }
-    void hideKb(){ searchDim.hideKb(); }
+    void showKb(){ searchDim.showKb(searchField); }
+    void hideKb(){ searchDim.hideKb(searchField); }
     void launchSearch(String q){ searchDim.launchSearch(q); }
     void openSearchField(){ searchDim.openSearchField(); }
     void closeSearchField(){ searchDim.closeSearchField(); }
     void collapseSearch(){ searchDim.collapseSearch(); }
 
-    void tick(){ timeLabel=new SimpleDateFormat("h:mm a", Locale.US).format(new Date()); setStatus(); h.postDelayed(this::tick, 15000); }
-    /** Weather and time in one pill, separated by a middle dot; time alone until weather arrives. */
+    static final String CLOCK_12="h:mm a", CLOCK_24="H:mm", HOUR_12="h a", HOUR_24="H:mm";
+    final Runnable tickRun=this::tick;
+    void tick(){ h.removeCallbacks(tickRun); showTime(); h.postDelayed(tickRun, 15000); }
+    void showTime(){ timeLabel=new SimpleDateFormat(launcher.clock24()?CLOCK_24:CLOCK_12, Locale.US).format(new Date()); setStatus(); }
+    /** Weather and time in one pill, separated by a middle dot; time alone until weather arrives or when weather is off in Launcher settings. */
     static final String STATUS_SEP="  \u00B7  ";
-    void setStatus(){ setPill(statusPill, wxLabel.isEmpty()?timeLabel:wxLabel+STATUS_SEP+timeLabel); }
+    void setStatus(){ setPill(statusPill, wxLabel.isEmpty() || !launcher.weatherOn()?timeLabel:wxLabel+STATUS_SEP+timeLabel); showHourly(); }
+    /** v118: the hourly row under the status pill (NetData.WX_HOURLY), only entries still ahead; hidden when off, when weather is off or without data. */
+    /** v126: the vertical hourly list shows 4 hours. */
+    static final int HOURLY_SHOWN=4;
+    void showHourly(){
+        int shown=0;
+        if (launcher.hourlyOn() && launcher.weatherOn()){
+            SimpleDateFormat hf=new SimpleDateFormat(launcher.clock24()?HOUR_24:HOUR_12, Locale.US); long now=System.currentTimeMillis();
+            for (String e: prefs().getString(NetData.WX_HOURLY,"").split(";")){
+                String[] f=e.split(":"); if (f.length<4) continue;
+                long t=Long.parseLong(f[0]); if (t<=now) continue;
+                if (shown>=HOURLY_SHOWN) break;
+                TextView[] row=hourlyRows[shown++];
+                row[0].setText(hf.format(new Date(t))); row[1].setText(wxIcon(Integer.parseInt(f[2]), "1".equals(f[3]))); row[2].setText(launcher.temp(Integer.parseInt(f[1])));
+            }
+        }
+        for(int i=0;i<HOURLY_SHOWN;i++) ((View)hourlyRows[i][0].getParent()).setVisibility(i<shown?View.VISIBLE:View.GONE);
+        hourlyList.setVisibility(shown>0?View.VISIBLE:View.GONE);
+    }
+    /** v104: Launcher settings closed or changed: re-apply the status pill, the tab bar and (v120, hidden apps) the app grid. */
+    void applyLauncher(){ grid.buildHomeGrid(); if(homeGrid!=null) invalidateTree(homeGrid); if(folders.appGrid!=null) invalidateTree(folders.appGrid); layout.applyStatus(); showTime(); showWeather(); applyTabs(); refreshCards(); if (theme.load(prefs(), unlock.on())) applyTheme(); }
+    /** v117: theme/accent changed: recolour the background tint, search field and settings panel, then redraw every view (they read Theme while drawing). */
+    void applyTheme(){ layout.applyTheme(); launcher.applyTheme(); invalidateTree(root); }
+    void unlockChanged(){ folders.hiddenChanged(); applyLauncher(); wallpaper.apply(); if(launcher!=null)launcher.reload(); }
+    static void invalidateTree(View v){ v.invalidate(); if (v instanceof ViewGroup) for (int i=0;i<((ViewGroup)v).getChildCount();i++) invalidateTree(((ViewGroup)v).getChildAt(i)); }
     int pillTextW(PillView v, String s){
-        boolean cta=v==heroBtn; Paint pt=new Paint(); pt.setTextSize(p(cta?14:12)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        float extra=cta?p(39):p(24);
+        boolean cta=v==heroBtn; Paint pt=new Paint(); pt.setTextSize(p(cta?14:v.labelSize)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        float extra=cta?p(39):p(2*v.labelSize); // side padding = text size (12u at Normal, as before)
         if (cta && ("Play Now".equals(s) || "More Info".equals(s))) extra += (-pt.getFontMetrics().ascent)*0.78f + p(10);
         return Math.max(p(cta?34:28), Math.round(pt.measureText(s)+extra));
     }
@@ -181,7 +235,7 @@ public class MainActivity extends Activity {
             if (x==menuPop){ if (f) menuPop=null; return; }
             x.animate().scaleX(f?sc:1f).scaleY(f?sc:1f).translationX(0).translationY(0).rotation(0).setDuration(220).setInterpolator(focusInterpolator).start();
             x.setTranslationZ(f?p(12):0);
-            if (f) g.sampleTint();
+            if (f && !g.appTile) g.sampleTint();
             if (g.glowAnimator!=null) g.glowAnimator.cancel();
             g.glowAnimator = android.animation.ValueAnimator.ofFloat(g.glow, f?1f:0f); g.glowAnimator.setDuration(220);
             g.glowAnimator.addUpdateListener(a->{ g.glow=(Float)a.getAnimatedValue(); g.syncHalo(); }); g.glowAnimator.start();
@@ -214,6 +268,23 @@ public class MainActivity extends Activity {
         c.drawRoundRect(pad-s, pad-s, pad+w+s, pad+h+s, r+s, r+s, bl);
         glowBmps.put(k, bm); return bm;
     }
+    static final float TILE_GLOW_PEAK=0.45f, TILE_GLOW_SIGMA=4f;
+    Bitmap tileGlowBmp(int w, int h, float r){
+        String k="tile-glow:"+w+"x"+h+":"+(int)r;
+        Bitmap hit=glowBmps.get(k); if (hit!=null && !hit.isRecycled()) return hit;
+        int pad=GlowFrame.tileHighlightPad(this), bw=w+pad*2, bh=h+pad*2;
+        Bitmap bm=Bitmap.createBitmap(bw,bh,Bitmap.Config.ALPHA_8);
+        int[] pixels=new int[bw*bh];
+        float edge=p(GlowFrame.TILE_HIGHLIGHT_GAP+GlowFrame.TILE_HIGHLIGHT_STROKE), rr=r+edge, sigma=p(TILE_GLOW_SIGMA);
+        for (int y=0;y<bh;y++) for (int x=0;x<bw;x++){
+            float px=x-pad, py=y-pad, qx=Math.abs(px-w/2f)-(w/2f+edge-rr), qy=Math.abs(py-h/2f)-(h/2f+edge-rr);
+            float d=(float)(Math.hypot(Math.max(qx,0),Math.max(qy,0))+Math.min(Math.max(qx,qy),0)-rr);
+            int alpha=0;
+            if (d>0 && d<p(GlowFrame.TILE_HIGHLIGHT_FADE)){ float f=(float)Math.exp(-Math.pow(d/sigma,2)); alpha=Math.round(255*TILE_GLOW_PEAK*f); }
+            pixels[y*bw+x]=Color.argb(alpha,255,255,255);
+        }
+        bm.setPixels(pixels,0,bw,0,0,bw,bh); glowBmps.put(k,bm); return bm;
+    }
     /** v87: halo colour from a tiny sample of a tile: saturation-weighted average (so logos/accents win over white or dark fills), then lifted to a bright, slightly softened glow. */
     int glowColor(Bitmap bm){
         int w=bm.getWidth(), h=bm.getHeight(); int[] px=new int[w*h]; bm.getPixels(px, 0, w, 0, 0, w, h);
@@ -231,29 +302,39 @@ public class MainActivity extends Activity {
         hsv[1]=Math.min(hsv[1], 0.80f); hsv[2]=Math.max(hsv[2], 0.92f);
         return Color.HSVToColor(hsv);
     }
-    View appTile(final String pkg, String cls, String label){
-        FrameLayout f = new FrameLayout(this); f.setClipToOutline(true);
-        GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(p(TILE_R)); bg.setColor(TILE); bg.setStroke(1, Color.argb(30,255,255,255)); f.setBackground(bg);
-        ImageView iv = new ImageView(this);
-        Drawable banner = null; ComponentName cn = new ComponentName(pkg, cls);
-        try { banner = pm.getActivityBanner(cn); if (banner==null) banner = pm.getApplicationBanner(pkg); } catch (Exception e) {}
-        boolean settings = pkg.equals("com.android.tv.settings");
-        if (banner != null && !settings){
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP); iv.setImageDrawable(banner);
+    /** Rounded tile background (TILE fill, hairline edge); returned so banner/icon tiles can recolour it. */
+    GradientDrawable tileBg(FrameLayout f){ f.setClipToOutline(true); GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(p(TILE_R)); bg.setColor(TILE); bg.setStroke(1, Color.argb(30,255,255,255)); f.setBackground(bg); return bg; }
+    /** Icon-and-label tile body: centred icon on top, label below (system Settings and apps without a banner). */
+    void iconLabel(FrameLayout f, Drawable icon, String label){
+        ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.FIT_CENTER); iv.setImageDrawable(icon);
+        f.addView(iv, lp(p(30), p(30), Gravity.CENTER_HORIZONTAL|Gravity.TOP, 0, p(9), 0, 0));
+        tileLabel(f, label);
+    }
+    /** Single-line label along the bottom of a tile (icon tiles and folder tiles). */
+    void tileLabel(FrameLayout f, String label){
+        TextView t = text(label, 11, TILE_FG, "sans-serif"); t.setSingleLine(); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER);
+        f.addView(t, lp(-1, -2, Gravity.BOTTOM, p(6), 0, p(6), p(8)));
+    }
+    /** TV banner of an app's launcher activity (or the app's), null when it has none. */
+    Drawable appBanner(ComponentName cn){ try { Drawable b = pm.getActivityBanner(cn); return b!=null ? b : pm.getApplicationBanner(cn.getPackageName()); } catch (Exception e) { return null; } }
+    Drawable appIcon(ComponentName cn){ try { return pm.getActivityIcon(cn); } catch (Exception e) { return null; } }
+    void launchApp(String pkg, String cls){ try { startActivity(new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(pkg, cls)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) {} }
+    View appTile(final String pkg, final String cls, String label){
+        FrameLayout f = new FrameLayout(this); GradientDrawable bg = tileBg(f);
+        ComponentName cn = new ComponentName(pkg, cls);
+        Drawable banner = appBanner(cn);
+        if (banner != null){
+            ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.CENTER_CROP); iv.setImageDrawable(banner);
             bg.setColor(brandColor(banner, true)); bg.setStroke(0, 0);
             f.addView(iv, new FrameLayout.LayoutParams(-1,-1));
             View sheen = new View(this); sheen.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.argb(28,255,255,255), Color.TRANSPARENT, Color.argb(40,0,0,0)}));
             f.addView(sheen, new FrameLayout.LayoutParams(-1,-1));
         } else {
-            Drawable icon = null; try { icon = pm.getActivityIcon(cn);} catch(Exception e){}
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER); iv.setImageDrawable(icon);
-            bg.setColor(settings ? TILE : brandColor(icon, false));
-            f.addView(iv, lp(p(30), p(30), Gravity.CENTER_HORIZONTAL|Gravity.TOP, 0, p(9), 0, 0));
-            TextView t = text(label, 11, Color.rgb(230,229,236), "sans-serif"); t.setSingleLine(); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER);
-            f.addView(t, lp(-1, -2, Gravity.BOTTOM, p(6), 0, p(6), p(8)));
+            Drawable icon = appIcon(cn);
+            bg.setColor(brandColor(icon, false));
+            iconLabel(f, icon, label);
         }
-        final Intent li = new Intent(Intent.ACTION_MAIN).setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        View gv = focusable(f, TILE_R, APP_FOCUS, ()->{ try{ startActivity(li);}catch(Exception e){} });
+        View gv = focusable(f, TILE_R, APP_FOCUS, ()->launchApp(pkg, cls));
         gv.setTag(pkg); return gv;
     }
     // Banner: use its edge colour so the banner blends into the tile. Icon: dominant (most saturated common) colour, darkened.
@@ -313,14 +394,10 @@ public class MainActivity extends Activity {
             Map<String,Long> nextUse=tv.queryUsage();
             List<String[]> apps=tv.queryApps();
             usage=nextUse;
-            featuredCache=tv.collectFeatured(tv.queryPreviewFeatured());
-            wnPickCache=tv.collectWatchNext();
-            cards.plutoIdsCache=tv.queryPlutoIds();
-            cards.plutoResume=tv.plutoResume();
+            List<Object[]> feat=tv.collectFeatured(tv.queryPreviewFeatured()), wn=tv.collectWatchNext();
+            if (feat!=null) feat.removeIf(o->folders.hiddenPkg(o[0])); if (wn!=null) wn.removeIf(o->folders.hiddenPkg(o[0]));
+            featuredCache=feat; wnPickCache=wn;
             appsCache=apps;
-            StringBuilder sb=new StringBuilder(); List<String> keys=new ArrayList<>(usage.keySet()); Collections.sort(keys,(a,b)->Long.compare(grid.use(b),grid.use(a)));
-            for (int i=0;i<Math.min(15,keys.size());i++) sb.append(keys.get(i)).append('=').append(grid.use(keys.get(i))/60000).append("m ");
-            android.util.Log.i("ShieldHome","usage "+sb);
             if (postBind) h.post(()->{ if (g==dataGen) bindFromCache(); });
             return null;
         });
@@ -337,18 +414,9 @@ public class MainActivity extends Activity {
         refreshCards();
         hero.applyFeaturedCache();
         if (focus!=null) focus.afterBind();
-        if (tab==0) cards.prewarmSoon(); // v96: build the Live TV row while idle so the first switch is instant
     }
     boolean playNextOn(){ return wnPickCache!=null && !wnPickCache.isEmpty(); }
-    void applyTabs(){
-        boolean pn=playNextOn();
-        if (tabBar!=null) tabBar.showPlay(pn);
-        if (!pn){
-            if (tab==0) tab=1;
-            if (tabPlay!=null && tabPlay.hasFocus() && tabLive!=null) tabLive.requestFocus();
-        }
-        if (tabBar!=null) tabBar.slide(false);
-    }
+    void applyTabs(){ if (tabBar!=null) tabBar.apply(playNextOn()); }
     void resetCardRow(){ cards.resetCardRow(); }
     void updateCardAlphas(){ cards.updateCardAlphas(); }
     void refreshCards(){ cards.refreshCards(); }
@@ -356,11 +424,12 @@ public class MainActivity extends Activity {
 
     boolean installed(String p){ try { pm.getApplicationInfo(p,0); return true; } catch(Exception e){ return false; } }
     void launchPkg(String pkg){ Intent i = pm.getLeanbackLaunchIntentForPackage(pkg); if (i==null) i = pm.getLaunchIntentForPackage(pkg); if (i!=null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+    void openAndroidSettings(){ try { Intent i=pm.getLeanbackLaunchIntentForPackage("com.android.tv.settings"); if(i==null)i=new Intent(android.provider.Settings.ACTION_SETTINGS); startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch(Exception e){} }
 
     // ---------- v6: quick settings, featured toggle, dimmer, weather ----------
     PillView searchV, speakV, typeV; LinearLayout searchSplit; EditText searchField; TextView heroLabel;
-    SettingsController settings; WallpaperController wallpaper;
-    PillView gear, dimBar, heroBtn, statusPill; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim; HeroDots heroDots;
+    SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher; Unlock unlock; final Theme theme=new Theme();
+    PillView gear, topSettings, dimBar, heroBtn, statusPill; TextView[][] hourlyRows; LinearLayout hourlyList; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim, settingsReturnView; HeroDots heroDots;
     float dimFill;
     int dimPct(){ return searchDim.dimPct(); }
     void setDimPct(int pct){ searchDim.setDimPct(pct); }
@@ -375,23 +444,24 @@ public class MainActivity extends Activity {
     void weatherTick(){
         h.removeCallbacks(wxRun);
         long age = System.currentTimeMillis()-prefs().getLong("wx_at",0);
-        if (age > 30*60*1000L) net.fetchWeather();
+        if (age > 30*60*1000L && launcher.weatherOn()) net.fetchWeather();
         h.postDelayed(wxRun, Math.max(60000L, 30*60*1000L-Math.min(age,30*60*1000L)+5000));
     }
     void showWeather(){
         if (!prefs().contains("wx_at")) return;
-        int code=prefs().getInt("wx_code",0); boolean day=prefs().getInt("wx_day",1)==1;
-        String ic;
-        if (code==0) ic=day?"\u2600\uFE0F":"\uD83C\uDF19";
-        else if (code<=2) ic=day?"\uD83C\uDF24\uFE0F":"\u2601\uFE0F";
-        else if (code==3) ic="\u2601\uFE0F";
-        else if (code==45||code==48) ic="\uD83C\uDF2B\uFE0F";
-        else if (code>=51&&code<=57) ic="\uD83C\uDF26\uFE0F";
-        else if (code>=61&&code<=67) ic="\uD83C\uDF27\uFE0F";
-        else if (code>=71&&code<=77) ic="\u2744\uFE0F";
-        else if (code>=80&&code<=82) ic="\uD83C\uDF26\uFE0F";
-        else if (code==85||code==86) ic="\uD83C\uDF28\uFE0F";
-        else ic="\u26C8\uFE0F";
-        wxLabel=ic+" "+prefs().getInt("wx_t",0)+"\u00B0F"; setStatus();
+        wxLabel=wxIcon(prefs().getInt("wx_code",0), prefs().getInt("wx_day",1)==1)+" "+launcher.temp(prefs().getInt("wx_t",0)); setStatus();
+    }
+    /** WMO weather code (NetData.wmo) to the emoji in the status pill and the hourly row. */
+    static String wxIcon(int code, boolean day){
+        if (code==0) return day?"\u2600\uFE0F":"\uD83C\uDF19";
+        if (code<=2) return day?"\uD83C\uDF24\uFE0F":"\u2601\uFE0F";
+        if (code==3) return "\u2601\uFE0F";
+        if (code==45||code==48) return "\uD83C\uDF2B\uFE0F";
+        if (code>=51&&code<=57) return "\uD83C\uDF26\uFE0F";
+        if (code>=61&&code<=67) return "\uD83C\uDF27\uFE0F";
+        if (code>=71&&code<=77) return "\u2744\uFE0F";
+        if (code>=80&&code<=82) return "\uD83C\uDF26\uFE0F";
+        if (code==85||code==86) return "\uD83C\uDF28\uFE0F";
+        return "\u26C8\uFE0F";
     }
 }
