@@ -17,6 +17,10 @@ class SettingsController {
     static final float PANEL_BLEED=12f;
     /** Menu icon hands off to the morph: fades out over the first ICON_FADE_T of the panel's t while growing by ICON_MORPH_SCALE; driven by t so it rides the spring both ways. */
     static final float ICON_FADE_T=0.35f, ICON_MORPH_SCALE=0.6f;
+    /** Data-source credit under the rows (MET Norway licence attribution); not focusable. */
+    static final String CREDIT="Weather data from MET Norway";
+    static final float CREDIT_H=18f, CREDIT_TEXT=8.5f;
+    static final int CREDIT_COLOR=Color.argb(110,255,255,255);
     static final Interpolator OPEN_EASE=new OvershootInterpolator(OPEN_OVERSHOOT), CLOSE_EASE=new PathInterpolator(0.4f,0f,0.2f,1f);
     final MainActivity a;
     /** Posted, so a transient focus hop (e.g. Search handing focus to its voice half while it splits) settles before we decide. */
@@ -41,12 +45,15 @@ class SettingsController {
         int rw=a.p(PANEL_W-2*PANEL_PAD);
         panel.addView(heroRow, a.lp(rw, a.p(ROW_H), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(PANEL_PAD), 0, 0));
         panel.addView(wallRow, a.lp(rw, a.p(ROW_H), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(PANEL_PAD+ROW_H+ROW_GAP), 0, 0));
+        TextView credit=new TextView(a); credit.setText(CREDIT); credit.setTextColor(CREDIT_COLOR); credit.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, a.p(CREDIT_TEXT));
+        credit.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); credit.setGravity(Gravity.CENTER); credit.setFocusable(false); credit.setIncludeFontPadding(false);
+        panel.addView(credit, a.lp(rw, a.p(CREDIT_H), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(PANEL_PAD+2*ROW_H+ROW_GAP), 0, 0));
         a.root.addView(panel, a.lp(a.p(PANEL_W+2*PANEL_BLEED), a.p(panelH()+PANEL_BLEED), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(ICON_Y), 0, 0));
         a.root.getViewTreeObserver().addOnGlobalFocusChangeListener(focusL);
         if (heroOn() && wallOn()) a.prefs().edit().putBoolean(PREF_WALL, false).apply(); // load: keep hero_on, drop wallpaper
         applyHero();
     }
-    float panelH(){ return 2*PANEL_PAD+2*ROW_H+ROW_GAP; }
+    float panelH(){ return 2*PANEL_PAD+2*ROW_H+ROW_GAP+CREDIT_H; }
 
     /** Icon shows while Play Now (featured card on; kept on purpose so the menu is visible with the featured card selected), the wallpaper lock, the icon, or anything in the top bar (dim pill, Search and its halves) has focus. It is reached by pressing Right from Search. */
     void syncIcon(){
