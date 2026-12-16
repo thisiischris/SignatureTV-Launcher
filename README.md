@@ -1,4 +1,4 @@
-# TV Builds
+# Signature TV Launcher
 
 ## Secret scanning (pre-push)
 
