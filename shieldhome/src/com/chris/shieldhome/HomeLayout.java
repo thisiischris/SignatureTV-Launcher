@@ -14,7 +14,9 @@ class HomeLayout {
     /** v118: hourly forecast row under the status pill: gap below the pill, text size per Clock size, quiet colour; right-aligned with the pill text. */
     static final float HOURLY_GAP=5, HOURLY_ROW_GAP=4;
     static final float[] HOURLY_TEXT={9.5f,11};
-    static final float HOURLY_HOUR_W=31, HOURLY_ICON_W=17, HOURLY_TEMP_W=34;
+    /** v128: gap between the hour, icon and temperature cells; cell widths are measured (sizeHourlyCells). */
+    static final float HOURLY_CELL_GAP=7;
+    static final String[] HOURLY_HOURS={"12 AM","12 PM","23:00"}, HOURLY_TEMPS={"-10\u00B0F","100\u00B0F","-40\u00B0C","40\u00B0C"};
     static final int HOURLY_COLOR=Color.argb(190,232,232,240);
     /** v117: theme tint layered over the plain background (R.drawable.bg), behind all content; transparent for Signature. */
     final ColorDrawable bgTint=new ColorDrawable(Color.TRANSPARENT);
@@ -27,7 +29,21 @@ class HomeLayout {
         a.statusPill.plain=a.launcher.statusPlain(); a.statusPill.labelSize=STATUS_TEXT[s];
         ViewGroup.LayoutParams lp=a.statusPill.getLayoutParams(); lp.height=a.p(STATUS_H[s]); a.statusPill.setLayoutParams(lp); a.statusPill.invalidate();
         for (int i=0;i<a.hourlyRows.length;i++) for (int j=0;j<a.hourlyRows[i].length;j++) a.ts(a.hourlyRows[i][j], HOURLY_TEXT[s]);
+        sizeHourlyCells();
         LinearLayout.LayoutParams hl=(LinearLayout.LayoutParams)a.hourlyList.getLayoutParams(); hl.rightMargin=a.p(STATUS_TEXT[s]); a.hourlyList.setLayoutParams(hl);
+    }
+    /** v128: hour, icon and temperature cells sized to their widest content at the current text size, so the columns stay aligned but close together. */
+    void sizeHourlyCells(){
+        android.graphics.Paint pt=a.hourlyRows[0][0].getPaint();
+        float hour=0, temp=0, icon=0;
+        for (String h: HOURLY_HOURS) hour=Math.max(hour, pt.measureText(h));
+        for (String t: HOURLY_TEMPS) temp=Math.max(temp, pt.measureText(t));
+        for (int code=0; code<=99; code++) for (boolean day: new boolean[]{true,false}) icon=Math.max(icon, pt.measureText(MainActivity.wxIcon(code, day)));
+        int gap=a.p(HOURLY_CELL_GAP);
+        for (TextView[] row: a.hourlyRows) for (int j=0;j<3;j++){
+            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)row[j].getLayoutParams();
+            lp.width=Math.round(j==0?hour:j==1?icon:temp)+(j==1?0:a.p(1)); lp.leftMargin=j==0?0:gap; row[j].setLayoutParams(lp);
+        }
     }
     void place(View v, float x, float y, float w, float hh){ FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w<0?-2:a.p(w), hh<0?-2:a.p(hh)); lp.leftMargin=a.p(x); lp.topMargin=a.p(y); a.root.addView(v, lp); }
     void build() {
@@ -42,11 +58,11 @@ class HomeLayout {
         LinearLayout hourly = new LinearLayout(a); hourly.setOrientation(LinearLayout.VERTICAL); hourly.setGravity(Gravity.END); hourly.setVisibility(View.GONE);
         for (int i=0;i<a.hourlyRows.length;i++) {
             LinearLayout row=new LinearLayout(a); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
-            float[] widths={HOURLY_HOUR_W,HOURLY_ICON_W,HOURLY_TEMP_W}; int[] gravities={Gravity.END|Gravity.CENTER_VERTICAL,Gravity.CENTER,Gravity.END|Gravity.CENTER_VERTICAL};
+            int[] gravities={Gravity.END|Gravity.CENTER_VERTICAL,Gravity.CENTER,Gravity.END|Gravity.CENTER_VERTICAL};
             for(int j=0;j<3;j++) {
                 TextView cell=a.text("", HOURLY_TEXT[0], HOURLY_COLOR, "sans-serif"); cell.setGravity(gravities[j]);
                 cell.setShadowLayer(a.p(PillView.TEXT_SHADOW_R),0,a.p(PillView.TEXT_SHADOW_DY),PillView.TEXT_SHADOW);
-                a.hourlyRows[i][j]=cell; row.addView(cell,new LinearLayout.LayoutParams(a.p(widths[j]),-2));
+                a.hourlyRows[i][j]=cell; row.addView(cell,new LinearLayout.LayoutParams(-2,-2));
             }
             LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-2,-2); if(i>0) rowLp.topMargin=a.p(HOURLY_ROW_GAP); hourly.addView(row,rowLp);
         }

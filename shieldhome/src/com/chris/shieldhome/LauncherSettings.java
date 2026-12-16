@@ -104,11 +104,10 @@ class LauncherSettings {
         general.rows.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
         general.rows.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         general.rows.add(new Flag("Show weather", PREF_WX, true, null, null));
-        general.rows.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
         general.rows.add(new Cycle("Clock size", PREF_CLOCK_SIZE, CLOCK_SIZES));
         general.rows.add(new Cycle("Status style", PREF_STATUS_STYLE, STATUS_STYLES));
         general.rows.add(new Flag("Hourly forecast", PREF_HOURLY_ON, false, null, null));
-        appearance.rows.add(new Cycle("Theme", Theme.PREF_THEME, Theme.THEMES)); appearance.rows.add(new AccentCycle());
+        appearance.rows.add(new Cycle("Theme", Theme.PREF_THEME, Theme.THEMES)); appearance.rows.add(new AccentCycle()); appearance.rows.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
         for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); pills.rows.add(t); for(Item s:new Item[]{new Name(i),new App(i)}){s.sub=true;t.subs.add(s);pills.rows.add(s);} }
         wallpaper.rows.add(new MenuFlag("Featured", SettingsController.PREF_HERO)); wallpaper.rows.add(new MenuFlag("Wallpaper", SettingsController.PREF_WALL));
         privacy.rows.add(new Link(HIDDEN_APPS){ @Override String text(){ int n=a.folders.apps(true).size(); return n==0?NONE:String.valueOf(n); } @Override void open(){ a.pin.gate(()->hiddenList(this)); } });
