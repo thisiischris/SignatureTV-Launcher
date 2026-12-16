@@ -409,7 +409,7 @@ class AppGridController {
         final String key=FolderController.key(app);
         List<MenuRow> rows=new ArrayList<>();
         for (final String id: this.a.folders.contents.keySet()) rows.add(new MenuRow(R.drawable.ic_menu_folder, this.a.folders.name(id), ()->{ closeMenu(false); this.a.folders.moveTo(id, key); refocus(FolderController.FOLDER+id); }));
-        rows.add(new MenuRow(R.drawable.ic_menu_add, "New Folder", ()->{ closeMenu(false); refocus(FolderController.FOLDER+this.a.folders.create(key)); }));
+        rows.add(new MenuRow(R.drawable.ic_menu_add, "New Folder", ()->{ closeMenu(false); String id=this.a.folders.create(key); refocus(FolderController.FOLDER+id); this.a.folders.rename(this.a.getCurrentFocus()!=null?this.a.getCurrentFocus():anchor, id); }));
         menu(anchor, rows);
     }
     /** Dark rounded quick-menu panel, shared by the menus, the folder rename field and the open folder. */

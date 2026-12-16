@@ -111,11 +111,11 @@ class LauncherSettings {
         appearance.rows.add(new Cycle("Theme", Theme.PREF_THEME, Theme.THEMES)); appearance.rows.add(new AccentCycle());
         for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); pills.rows.add(t); for(Item s:new Item[]{new Name(i),new App(i)}){s.sub=true;t.subs.add(s);pills.rows.add(s);} }
         wallpaper.rows.add(new MenuFlag("Featured", SettingsController.PREF_HERO)); wallpaper.rows.add(new MenuFlag("Wallpaper", SettingsController.PREF_WALL));
-        privacy.rows.add(new Link(HIDDEN_APPS){ @Override String text(){ int n=a.folders.apps(true).size(); return n==0?NONE:String.valueOf(n); } @Override void open(){ a.pin.gate(PinLock.PREF_LOCK_HIDDEN, ()->hiddenList(this)); } });
+        privacy.rows.add(new Link(HIDDEN_APPS){ @Override String text(){ int n=a.folders.apps(true).size(); return n==0?NONE:String.valueOf(n); } @Override void open(){ a.pin.gate(()->hiddenList(this)); } });
         setPin=new PinLink("Set PIN", a.pin::choose); changePin=new PinLink("Change PIN", a.pin::change);
-        Item removePin=new PinLink("Remove PIN", a.pin::remove), lockSettings=new Flag("Lock settings", PinLock.PREF_LOCK_SETTINGS, false, null, null), lockHidden=new Flag("Lock hidden apps", PinLock.PREF_LOCK_HIDDEN, false, null, null);
-        privacy.rows.addAll(Arrays.asList(setPin, changePin, removePin, lockSettings, lockHidden));
-        pinRows.addAll(Arrays.asList(changePin, removePin, lockSettings, lockHidden));
+        Item removePin=new PinLink("Remove PIN", a.pin::remove), lockHidden=new Flag("Lock hidden apps", PinLock.PREF_LOCK_HIDDEN, false, null, null);
+        privacy.rows.addAll(Arrays.asList(setPin, changePin, removePin, lockHidden));
+        pinRows.addAll(Arrays.asList(changePin, removePin, lockHidden));
         Page top=new Page(null); topPage=top;
         for(Page p:new Page[]{general,appearance,pills,wallpaper,privacy,about}){ pages.add(p); top.rows.add(new CategoryRow(p)); }
         Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
@@ -220,7 +220,7 @@ class LauncherSettings {
         if (sub){ lp.leftMargin=a.p(SUB_INDENT); r.sub=true; }
         into.addView(r, lp);
     }
-    /** Shows the Live TV Name/App rows only while its toggle is on, and the PIN rows that apply (Set PIN, or Change/Remove and the locks). */
+    /** Shows the Live TV Name/App rows only while its toggle is on, and the PIN rows that apply (Set PIN, or Change/Remove and the hidden apps lock). */
     void syncSubs(){
         for(Item it:items) if(it instanceof PillToggle){ PillToggle t=(PillToggle)it; for(Item s:t.subs)s.setVisibility(pillOn(t.index)?View.VISIBLE:View.GONE); }
         boolean pin=a.pin.isSet(); setPin.setVisibility(pin?View.GONE:View.VISIBLE); for(View v:pinRows)v.setVisibility(pin?View.VISIBLE:View.GONE);
@@ -229,8 +229,7 @@ class LauncherSettings {
     ScrollView scroll(View content){ ScrollView s=new ScrollView(a); s.setVerticalScrollBarEnabled(false); s.addView(content); return s; }
     FrameLayout.LayoutParams sidePanel(){ return a.lp(a.p(W), -1, Gravity.LEFT|Gravity.TOP, 0, 0, 0, 0); }
 
-    /** Opens the panel, after the PIN when "Lock settings" is on. */
-    void show(){ if (!open) a.pin.gate(PinLock.PREF_LOCK_SETTINGS, this::reveal); }
+    void show(){ if (!open) reveal(); }
     void reveal(){
         open=true;
         reload();
@@ -308,7 +307,8 @@ class LauncherSettings {
                 return true;
             }
         };
-        f.setSingleLine(true); f.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        f.setSingleLine(true); f.setFocusableInTouchMode(true); // like the search field: takes focus even while the window is in touch mode
+        f.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         f.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         f.setFilters(new InputFilter[]{new InputFilter.LengthFilter(NAME_MAX)});
         f.setHint(hint); f.setText(text); f.setSelection(f.length());
