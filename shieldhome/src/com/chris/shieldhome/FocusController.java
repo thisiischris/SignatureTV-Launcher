@@ -154,7 +154,7 @@ class FocusController {
         if (a.searchTyping) { a.closeSearchField(); if (a.searchV!=null) a.searchV.requestFocus(); return true; }
         if (a.dimSlide) { a.closeDimSlide(); return true; }
         if (a.editMode || a.dragIdx >= 0) { a.grid.exitEdit(); return true; }
-        if (a.drawerOpen) { a.grid.setDrawer(false); focusHomeApp(); return true; }
+        if (a.drawerOpen) { a.grid.setDrawer(false); focusHomeTab(); return true; }
         return false;
     }
 
@@ -194,6 +194,14 @@ class FocusController {
                 android.util.Log.i("ShieldHome", "back -> card0");
                 return;
             }
+        }
+        focusHomeTab();
+    }
+
+    void focusHomeTab() {
+        if (a.tabBar != null && a.tabBar.getVisibility() == View.VISIBLE) {
+            if (a.tabBar.play.getVisibility() == View.VISIBLE) { a.tabBar.play.requestFocus(); return; }
+            for (View pill : a.tabBar.pills) if (pill.getVisibility() == View.VISIBLE) { pill.requestFocus(); return; }
         }
         focusHomeApp();
     }
@@ -312,7 +320,6 @@ class FocusController {
         if (v == a.typeV) return "type";
         if (v == a.heroG || v == a.heroBtn) return "hero";
         if (v == a.tabPlay) return "tabPlay";
-        if (v == a.tabLive) return "tabLive";
         if (v.getParent() == a.tabBar) return "tab" + a.tabBar.indexOfChild(v);
         if (v.getParent() == a.cardRow) return "card" + a.cardRow.indexOfChild(v);
         if (v.getParent() == a.homeGrid) return "app" + a.homeGrid.indexOfChild(v);

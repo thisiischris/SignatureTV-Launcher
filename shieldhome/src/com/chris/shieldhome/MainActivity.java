@@ -18,7 +18,7 @@ import java.util.*;
 public class MainActivity extends Activity {
     // All geometry is in mockup pixels (1024x576 reference), scaled to the real screen.
     float u; PackageManager pm; FrameLayout root; LinearLayout cardRow; HorizontalScrollView cardScroll; FrameLayout cardWrap; View clk;
-    SegBar tabBar; TextView tabPlay, tabLive; int tab = 0; Handler h = new Handler(Looper.getMainLooper());
+    SegBar tabBar; TextView tabPlay; int tab = 0; Handler h = new Handler(Looper.getMainLooper());
     static final int TILE = Color.argb(34, 255, 255, 255), FOCUS = Color.rgb(64, 156, 255), BG = Color.rgb(8, 8, 16);
     static final int HERO_SCRIM_RGB=0x050507; // darker than BG 0x080810 so the wash doesn't read as wallpaper
     static final float HERO_LEFT_FADE=0.24f;
@@ -376,8 +376,6 @@ public class MainActivity extends Activity {
             usage=nextUse;
             featuredCache=tv.collectFeatured(tv.queryPreviewFeatured());
             wnPickCache=tv.collectWatchNext();
-            cards.plutoIdsCache=tv.queryPlutoIds();
-            cards.plutoResume=tv.plutoResume();
             appsCache=apps;
             StringBuilder sb=new StringBuilder(); List<String> keys=new ArrayList<>(usage.keySet()); Collections.sort(keys,(a,b)->Long.compare(grid.use(b),grid.use(a)));
             for (int i=0;i<Math.min(15,keys.size());i++) sb.append(keys.get(i)).append('=').append(grid.use(keys.get(i))/60000).append("m ");
@@ -398,7 +396,6 @@ public class MainActivity extends Activity {
         refreshCards();
         hero.applyFeaturedCache();
         if (focus!=null) focus.afterBind();
-        if (tab==0) cards.prewarmSoon(); // v96: build the Live TV row while idle so the first switch is instant
     }
     boolean playNextOn(){ return wnPickCache!=null && !wnPickCache.isEmpty(); }
     void applyTabs(){ if (tabBar!=null) tabBar.apply(playNextOn()); }

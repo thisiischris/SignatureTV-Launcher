@@ -1,13 +1,10 @@
 package com.chris.shieldhome;
 
 import android.content.Intent;
-import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.media.tv.TvContract;
-import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -17,7 +14,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import java.text.SimpleDateFormat;
 import java.util.*;
 
 class CardsController {
@@ -36,17 +32,14 @@ class CardsController {
     static final int FOCUS_MS=220, VISIBLE_CARDS=5;
     final Map<View,String[]> capMeta = new WeakHashMap<>();
     LinearLayout capLine; ImageView capIcon; TextView capText, capSub; int capBlockH; boolean rowLifted;
-    static final String[] LIVE_PKGS = {"tv.pluto.android","com.cnbc.client","com.haystack.android","com.plexapp.android"};
     String cardsBindSig="";
     String focusApp;
-    Map<String,Long> plutoIdsCache=new HashMap<>();
     CardsController(MainActivity a) { this.a = a; }
 
     String cardSig(){
-        StringBuilder b=new StringBuilder(focusApp!=null?"A|"+focusApp+"|":a.tab==0?"P|":"L|");
+        StringBuilder b=new StringBuilder(focusApp!=null?"A|"+focusApp+"|":"P|");
         if(focusApp!=null) return b.toString();
         if (a.tab==0){ if (a.wnPickCache!=null) for (Object[] o: a.wnPickCache) b.append(o[0]).append('|').append(o[1]).append('|').append(o[2]).append(','); }
-        else { if (plutoIdsCache!=null) b.append(plutoIdsCache); b.append('|').append(plutoSlug.size()); }
         return b.toString();
     }
     // ---------- Cards ----------
@@ -206,37 +199,27 @@ class CardsController {
         if (a.cardRow==null) return;
         if(focusApp!=null){
             List<Object[]> programs=a.tv.guideItems(focusApp);
-            if(programs.isEmpty()) focusApp=null;
+            if(programs.isEmpty()){ focusApp=null; if(a.tab!=0){ a.applyTabs(); refreshCards(); return; } }
             else {
                 StringBuilder sb=new StringBuilder(cardSig());
-            for(Object[] o:programs) sb.append(o[1]).append('|').append(TvData.uriOf(o[3])).append(',');
-            String sig=sb.toString(); if(sig.equals(cardsBindSig)&&a.cardRow.getChildCount()>0)return;
-            cardsBindSig=sig; a.cardRow.removeAllViews(); a.cardRow.setPadding(0,0,(VISIBLE_CARDS-1)*(a.p(CARD_W)+a.p(CARD_GAP)),0); if(a.cardScroll!=null)a.cardScroll.scrollTo(0,0);
-            int i=0; for(Object[] o:programs){ final String pkg=(String)o[0]; final Intent in=new Intent((Intent)o[3]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); View v=card(null,(String)o[2],false,pkg,(String)o[1],null,(Float)o[4],()->startSafe(in,pkg)); addCard(v,i++); }
-            a.h.post(this::updateCardAlphas); return;
+                for(Object[] o:programs) sb.append(o[1]).append('|').append(TvData.uriOf(o[3])).append(',');
+                String sig=sb.toString(); if(sig.equals(cardsBindSig)&&a.cardRow.getChildCount()>0)return;
+                cardsBindSig=sig; a.cardRow.removeAllViews(); a.cardRow.setPadding(0,0,(VISIBLE_CARDS-1)*(a.p(CARD_W)+a.p(CARD_GAP)),0); if(a.cardScroll!=null)a.cardScroll.scrollTo(0,0);
+                int i=0; for(Object[] o:programs){ final String pkg=(String)o[0]; final Intent in=new Intent((Intent)o[3]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); View v=card(null,(String)o[2],false,pkg,(String)o[1],null,(Float)o[4],()->startSafe(in,pkg)); addCard(v,i++); }
+                a.h.post(this::updateCardAlphas); return;
             }
         }
         if (a.tab==0 && !a.playNextOn()) a.applyTabs();
-        if (a.tab==1 && liveCache!=null && !liveCache.isEmpty()){
-            showLiveCache(); cardsBindSig=cardSig(); a.h.post(this::updateCardAlphas); return;
-        }
         String next=cardSig();
         if (next.equals(cardsBindSig) && a.cardRow.getChildCount()>0) return;
-        cardsBindSig=next;
-        a.cardRow.removeAllViews();
-        a.cardRow.setPadding(0,0,(VISIBLE_CARDS-1)*(a.p(CARD_W)+a.p(CARD_GAP)),0); // room to anchor the last card at the first slot
+        cardsBindSig=next; a.cardRow.removeAllViews();
+        a.cardRow.setPadding(0,0,(VISIBLE_CARDS-1)*(a.p(CARD_W)+a.p(CARD_GAP)),0);
         if (a.cardScroll!=null) a.cardScroll.scrollTo(0,0);
-        int n = a.tab==0 ? loadWatchNext() : loadLive();
-        if (n>0){ a.h.post(this::updateCardAlphas); return; }
-        if (a.tab==0){ a.applyTabs(); if (a.tab==1){ loadLive(); a.h.post(this::updateCardAlphas); } return; }
-        int i=0;
-        for (final String pk : LIVE_PKGS){
-            if (!a.installed(pk)) continue;
-            Drawable art=null; try { art = a.pm.getApplicationBanner(pk); if (art==null){ Intent li=a.pm.getLeanbackLaunchIntentForPackage(pk); if(li!=null) art=a.pm.getActivityBanner(li);} if(art==null) art=a.pm.getApplicationIcon(pk);} catch(Exception e){}
-            View v=card(art, null, false, pk, null, null, -1, ()->a.launchPkg(pk)); addCard(v, i++);
-        }
+        if (a.tab==0) loadWatchNext();
         a.h.post(this::updateCardAlphas);
     }
+
+    void startSafe(Intent in, String fallbackPkg){ try { if (in.resolveActivity(a.pm)!=null){ a.startActivity(in); return; } } catch (Exception e){} try { a.launchPkg(fallbackPkg); } catch (Exception e){} }
 
     int loadWatchNext(){
         List<Object[]> pick=a.wnPickCache;
@@ -249,273 +232,5 @@ class CardsController {
             addCard(v, n++); subs.merge(sub, 1, Integer::sum); }
         android.util.Log.i("ShieldHome","playnext shown="+n+" "+subs);
         return n;
-    }
-    List<Object[]> plutoCaps = new ArrayList<>(); Map<String,String> plutoNow = new HashMap<>(); Map<String,String> plutoArt = new HashMap<>(); Map<String,String> plutoLogo = new HashMap<>(); final Map<String,long[]> plutoSpan = new HashMap<>(); volatile Object[] plutoResume; /* set on the TvData worker */ final Map<String,String> plutoSlug = new java.util.concurrent.ConcurrentHashMap<>(); long plutoAt=0;
-    List<View> liveCache; final Set<String> liveSlugs = new LinkedHashSet<>();
-    // Pluto doesn't publish programs to TvContract (0 readable rows), so read what's on now from Pluto's public guide.
-    /** Guide is reused for GUIDE_FRESH_MS; a failed fetch waits GUIDE_RETRY_MS (GUIDE_OVERSIZE_RETRY_MS after an oversize guide); reads stop at GUIDE_MAX_BYTES (the full guide is ~5 MB). */
-    static final long GUIDE_FRESH_MS=10*60000L, GUIDE_RETRY_MS=60000L, GUIDE_OVERSIZE_RETRY_MS=6*60*60000L; static final int GUIDE_MAX_BYTES=16<<20;
-    boolean plutoBusy; long plutoTriedAt; // main thread only
-    void fillPlutoNow(final List<Object[]> caps){
-        long t=System.currentTimeMillis();
-        if (t-plutoAt < GUIDE_FRESH_MS && !plutoNow.isEmpty()){ applyLiveNow(); return; }
-        if (plutoBusy || t-plutoTriedAt < GUIDE_RETRY_MS) return;
-        plutoBusy=true; plutoTriedAt=t;
-        a.pool.execute(()->{ java.net.HttpURLConnection c=null; try {
-            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US); f.setTimeZone(TimeZone.getTimeZone("UTC"));
-            long now = System.currentTimeMillis();
-            c=(java.net.HttpURLConnection)new java.net.URL("https://api.pluto.tv/v2/channels?start="+f.format(new Date(now))+"&stop="+f.format(new Date(now+60000))).openConnection();
-            c.setConnectTimeout(6000); c.setReadTimeout(20000);
-            java.io.InputStream in = c.getInputStream(); java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf=new byte[65536]; int r; while ((r=in.read(buf))>0){ bo.write(buf,0,r); if (bo.size()>GUIDE_MAX_BYTES){ a.h.post(()->plutoTriedAt=System.currentTimeMillis()+GUIDE_OVERSIZE_RETRY_MS-GUIDE_RETRY_MS); throw new java.io.IOException("guide over "+GUIDE_MAX_BYTES+" bytes"); } } in.close();
-            org.json.JSONArray channels = new org.json.JSONArray(bo.toString("UTF-8")); final Map<String,String> m = new HashMap<>(), art = new HashMap<>(), logos = new HashMap<>(); final Map<String,long[]> span = new HashMap<>();
-            Set<String> ban = new HashSet<>(); Map<String,Integer> shared = new HashMap<>();
-            for (int i=0;i<channels.length();i++){ org.json.JSONObject ch=channels.optJSONObject(i); if (ch==null) continue;
-                addBan(ban, ch.optJSONObject("featuredImage")); addBan(ban, ch.optJSONObject("logo")); addBan(ban, ch.optJSONObject("thumbnail")); addBan(ban, ch.optJSONObject("tile"));
-                String logo=jsonPath(ch.optJSONObject("colorLogoPNG")); if (logo==null) logo=jsonPath(ch.optJSONObject("logo"));
-                if (logo!=null) logos.put(ch.optString("name"), logo);
-                org.json.JSONArray tl=ch.optJSONArray("timelines");
-                org.json.JSONObject t0=tl==null?null:tl.optJSONObject(0);
-                if (t0!=null){ String first=plutoGuideArt(t0, ban); if (first!=null){ String b=bareUrl(first); shared.put(b, (shared.containsKey(b)?shared.get(b):0)+1); } }
-            }
-            for (Map.Entry<String,Integer> e: shared.entrySet()) if (e.getValue()>=4) ban.add(e.getKey());
-            final List<String[]> picks=pickChannels(channels);
-            for (int i=0;i<channels.length();i++){ org.json.JSONObject ch=channels.optJSONObject(i); if (ch==null) continue; org.json.JSONArray tl=ch.optJSONArray("timelines");
-                org.json.JSONObject t0=tl==null?null:tl.optJSONObject(0);
-                if (t0!=null){ m.put(ch.optString("name"), t0.optString("title")); long[] se={guideTime(f, t0.optString("start")), guideTime(f, t0.optString("stop"))}; if (se[0]>0 && se[1]>se[0]) span.put(ch.optString("name"), se); String img=plutoGuideArt(t0, ban); if (img!=null) art.put(ch.optString("name"), img); }
-                String sl=ch.optString("slug",null); if (sl!=null) plutoSlug.put(ch.optString("name"), sl); }
-            android.util.Log.i("ShieldHome","pluto now: "+m.size()+" channels art="+art.size()+" logos="+logos.size());
-            a.h.post(()->{ tifArt.clear(); tifAsked.clear(); plutoNow.clear(); plutoNow.putAll(m); plutoArt.clear(); plutoArt.putAll(art); plutoLogo.clear(); plutoLogo.putAll(logos); plutoSpan.clear(); plutoSpan.putAll(span); plutoAt=System.currentTimeMillis(); applyLiveNow(); setPicks(picks); });
-        } catch (Exception e){ android.util.Log.w("ShieldHome","pluto guide "+e); }
-        finally { if (c!=null) c.disconnect(); a.h.post(()->plutoBusy=false); } });
-    }
-    /** Guide timeline times are UTC ISO-8601 ("...T...Z", sometimes with millis); 0 if unparseable. */
-    static long guideTime(SimpleDateFormat f, String iso){
-        if (iso==null || iso.isEmpty()) return 0;
-        try { return f.parse(iso.replaceAll("\\.\\d+Z$", "Z")).getTime(); } catch (Exception e){ return 0; }
-    }
-    /** How far now is through the current show, 0..1, or -1 if the guide gave no times. */
-    float liveProgress(String nm){
-        long[] se=plutoSpan.get(nm); if (se==null) return -1f;
-        return Math.max(0f, Math.min(1f, (System.currentTimeMillis()-se[0])/(float)(se[1]-se[0])));
-    }
-    static String plutoGuideArt(org.json.JSONObject t0, Set<String> ban){
-        org.json.JSONObject ep=t0.optJSONObject("episode"); if (ep==null) return null;
-        org.json.JSONObject se=ep.optJSONObject("series");
-        String[] cand={ jsonPath(ep.optJSONObject("poster16_9")), jsonPath(ep.optJSONObject("thumbnail")),
-            se==null?null:jsonPath(se.optJSONObject("tile")), se==null?null:jsonPath(se.optJSONObject("featuredImage")),
-            jsonPath(ep.optJSONObject("featuredImage")) };
-        for (String u: cand) if (!genericArt(u, ban)) return u;
-        return null;
-    }
-    static void addBan(Set<String> ban, org.json.JSONObject o){ String u=jsonPath(o); if (u!=null){ ban.add(u); ban.add(bareUrl(u)); } }
-    static String bareUrl(String u){ if (u==null) return ""; int q=u.indexOf('?'); return q<0?u:u.substring(0,q); }
-    static boolean genericArt(String u, Set<String> ban){
-        if (u==null || u.isEmpty()) return true;
-        String s=u.toLowerCase(Locale.US), b=bareUrl(s);
-        if (s.contains("default") || s.contains("placeholder") || s.contains("pluto-default") || s.contains("/channels/")) return true;
-        return ban!=null && (ban.contains(u) || ban.contains(b) || ban.contains(bareUrl(u)));
-    }
-    static String jsonPath(org.json.JSONObject o){ if (o==null) return null; String p=o.optString("path",""); return p.isEmpty()?null:p; }
-    /** Live TV row: the Pluto TV app tile, then up to MAX_LIVE_CHANNELS channel tiles that deep-link into Pluto. */
-    static final int MAX_LIVE_CHANNELS=20;
-    /** Pluto guide categories in row order; channels are picked round-robin, one per category per pass, for a balanced mix. */
-    static final String[] LIVE_CATEGORIES={"News + Opinion","Sports","Movies","Comedy","Kids","Reality","Drama","True Crime","Classic TV","Home + Food",
-        "Sci-Fi","Animals + Nature","History + Science","Entertainment","Competition Reality","Daytime + Game Shows","Westerns","Anime","Music Videos"};
-    /** Shown until the first guide fetch picks the mix (slug, name). */
-    static final String[][] LIVE_DEFAULTS={{"cnn-headlines","CNN Headlines"},{"nbc-news-now","NBC News NOW"},{"abc-news-live","ABC News Live"},{"cbs-news","CBS News 24/7"}};
-    /** Pluto lists internal test feeds (e.g. "... VIDAA TEST") in real categories; skip names ending in "test" or "test N". */
-    static final java.util.regex.Pattern TEST_MARK=java.util.regex.Pattern.compile("\\btest\\s*\\d*$", java.util.regex.Pattern.CASE_INSENSITIVE);
-    /** Last picked mix, so the row comes up with the same channels before the guide answers: "slug\tname" lines. */
-    static final String PREF_LIVE_PICKS="live_picks", PICK_ROW="\n", PICK_COL="\t";
-    List<String[]> livePicks(){
-        List<String[]> out=new ArrayList<>();
-        for (String ln: a.prefs().getString(PREF_LIVE_PICKS, "").split(PICK_ROW)){ String[] f=ln.split(PICK_COL); if (f.length==2) out.add(f); }
-        if (out.isEmpty()) for (String[] d: LIVE_DEFAULTS) out.add(d);
-        return out;
-    }
-    static List<String[]> pickChannels(org.json.JSONArray channels){
-        Map<String,List<org.json.JSONObject>> byCat=new HashMap<>();
-        for (int i=0;i<channels.length();i++){ org.json.JSONObject ch=channels.optJSONObject(i); if (ch==null || ch.optString("slug").isEmpty() || TEST_MARK.matcher(ch.optString("name")).find()) continue;
-            String cat=ch.optString("category"); if (!byCat.containsKey(cat)) byCat.put(cat, new ArrayList<>()); byCat.get(cat).add(ch); }
-        for (List<org.json.JSONObject> l: byCat.values()) java.util.Collections.sort(l, (x,y)->Integer.compare(x.optInt("number",Integer.MAX_VALUE), y.optInt("number",Integer.MAX_VALUE)));
-        List<String[]> out=new ArrayList<>();
-        for (int pass=0; out.size()<MAX_LIVE_CHANNELS; pass++){ boolean any=false;
-            for (String cat: LIVE_CATEGORIES){ List<org.json.JSONObject> l=byCat.get(cat); if (l==null || l.size()<=pass) continue; any=true;
-                org.json.JSONObject ch=l.get(pass); out.add(new String[]{ch.optString("slug"), ch.optString("name")}); if (out.size()>=MAX_LIVE_CHANNELS) break; }
-            if (!any) break; }
-        return out;
-    }
-    /** New mix from the guide: remember it and rebuild the row now unless the user is in it (then it shows next time). */
-    void setPicks(List<String[]> picks){
-        if (picks.isEmpty()) return;
-        StringBuilder b=new StringBuilder(); for (String[] p: picks){ if (b.length()>0) b.append(PICK_ROW); b.append(p[0]).append(PICK_COL).append(p[1]); }
-        if (b.toString().equals(a.prefs().getString(PREF_LIVE_PICKS, ""))) return;
-        a.prefs().edit().putString(PREF_LIVE_PICKS, b.toString()).apply();
-        android.util.Log.i("ShieldHome","live picks: "+picks.size());
-        warming=false; a.h.removeCallbacks(warmStep); // a prewarm in progress was building the old mix
-        liveCache=null; cardsBindSig="";
-        if (a.tab==1 && a.cardRow!=null && !a.cardRow.hasFocus()) refreshCards();
-        else if (a.tab!=1) prewarmSoon(); // keep the next switch to Live TV instant with the new mix
-    }
-    String slugify(String n){ return n.toLowerCase(Locale.US).replace("+","").replaceAll("[^a-z0-9]+","-").replaceAll("(^-|-$)",""); }
-    Intent plutoIntent(String slug){ return new Intent(Intent.ACTION_VIEW, Uri.parse("https://pluto.tv/live-tv"+(slug==null?"":"/"+slug))).setPackage("tv.pluto.android").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); }
-    void startSafe(Intent in, String fallbackPkg){ try { if (in.resolveActivity(a.pm)!=null){ a.startActivity(in); return; } } catch (Exception e){} try { a.launchPkg(fallbackPkg); } catch (Exception e){} }
-    Long plutoId(Map<String,Long> ids, String nm, String slug){
-        Long id = ids.get(nm); if (id!=null) return id;
-        for (Map.Entry<String,Long> e: ids.entrySet()){ String k=slugify(e.getKey()); if (k.equals(slug)||k.equals(slugify(nm))) return e.getValue(); }
-        return null;
-    }
-    int loadLive(){
-        if (warming) finishWarm(); // switched mid-prewarm: build the remaining tiles now
-        if (liveCache!=null && !liveCache.isEmpty()){ showLiveCache(); fillPlutoNow(plutoCaps); return liveCache.size(); }
-        buildLive(true);
-        return liveCache.size();
-    }
-    /** Builds the Live TV tiles into liveCache; attach=false builds them off-row (prewarm) so the first tab switch only re-parents them. */
-    void buildLive(boolean attach){
-        liveCache=new ArrayList<>(); liveSlugs.clear(); plutoCaps.clear();
-        if (!a.installed("tv.pluto.android")) return; // not installed: 0 tiles, so refreshCards falls back to the LIVE_PKGS app tiles
-        putLive(plutoAppTile(), "pluto-app", attach);
-        putLive(plutoResumeTile(), "pluto-resume", attach);
-        int chans=0; for (String[] p: livePicks()){ if (chans++>=MAX_LIVE_CHANNELS) break; putLive(plutoTile(p[0], p[1], true), p[0], attach); }
-        fillPlutoNow(plutoCaps);
-    }
-    /** v96: the first switch to Live TV used to build ~22 tiles (~200 ms) on the UI thread at that moment (a visible hitch). After a bind on
-     *  the Play Next tab, the row is built off-screen once the UI is idle (PREWARM_DELAY_MS later), ONE tile per main-loop message so frames
-     *  keep rendering between tiles; the guide fetch starts when it finishes. A switch mid-prewarm finishes the remainder at once. */
-    static final long PREWARM_DELAY_MS=1500;
-    boolean prewarmQueued, warming; List<String[]> warmPicks; int warmAt; long warmMs;
-    void prewarmSoon(){
-        if (prewarmQueued || warming || liveCache!=null) return;
-        prewarmQueued=true;
-        a.h.postDelayed(()->android.os.Looper.myQueue().addIdleHandler(()->{ prewarmQueued=false; prewarmLive(); return false; }), PREWARM_DELAY_MS);
-    }
-    void prewarmLive(){
-        if (warming || liveCache!=null || a.tab==1 || a.cardRow==null || !a.installed("tv.pluto.android")) return; // built, building, or Live TV builds itself
-        liveCache=new ArrayList<>(); liveSlugs.clear(); plutoCaps.clear();
-        warmPicks=livePicks(); warmAt=-2; warmMs=0; warming=true;
-        a.h.post(warmStep);
-    }
-    final Runnable warmStep=new Runnable(){ public void run(){
-        if (!warming) return;
-        long t0=android.os.SystemClock.uptimeMillis(); boolean more=warmOne(); warmMs+=android.os.SystemClock.uptimeMillis()-t0;
-        if (more) a.h.post(this); else endWarm();
-    }};
-    /** Builds the next prewarm tile (-2 app tile, -1 resume tile, then channels); false when none are left. */
-    boolean warmOne(){
-        if (warmAt==-2) putLive(plutoAppTile(), "pluto-app", false);
-        else if (warmAt==-1) putLive(plutoResumeTile(), "pluto-resume", false);
-        else if (warmAt<Math.min(warmPicks.size(), MAX_LIVE_CHANNELS)){ String[] p=warmPicks.get(warmAt); putLive(plutoTile(p[0], p[1], true), p[0], false); }
-        else return false;
-        warmAt++; return true;
-    }
-    void finishWarm(){ a.h.removeCallbacks(warmStep); while (warmOne()) {} endWarm(); }
-    void endWarm(){
-        if (!warming) return;
-        warming=false;
-        android.util.Log.i("ShieldHome","live prewarm tiles="+liveCache.size()+" busy="+warmMs+"ms");
-        fillPlutoNow(plutoCaps);
-    }
-    static final String CAP_CONTINUE="Continue watching";
-    static final int PLUTO_TILE_BG=Color.rgb(24,24,24);
-    /** Second Live TV tile: Pluto's own resume item (watch-next art, title, progress); otherwise a "Continue watching" tile with Pluto art that opens the app. */
-    View plutoResumeTile(){
-        Object[] r=plutoResume;
-        if (r!=null){ final Intent in=new Intent((Intent)r[3]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            Drawable banner=null;
-            try { banner=a.pm.getApplicationBanner(TvData.PLUTO); if (banner==null) banner=a.pm.getApplicationIcon(TvData.PLUTO); } catch (Exception e){}
-            View v=card(banner, null, false, TvData.PLUTO, (String)r[1], CAP_CONTINUE, (Float)r[4], ()->startSafe(in, TvData.PLUTO));
-            ImageView image=(ImageView)((GlowFrame)v).inner.getChildAt(0);
-            image.setBackgroundColor(PLUTO_TILE_BG);
-            String guide=plutoResumeGuideArt((String)r[1]);
-            a.images.loadFirstAvailable(image, new String[]{(String)r[2], guide}, false,
-                    image.getWidth()>0?image.getWidth():a.p(CARD_W), image.getHeight()>0?image.getHeight():a.p(CARD_H));
-            return v; }
-        Drawable ban=null, ic=null;
-        try { ban=a.pm.getApplicationBanner(TvData.PLUTO); ic=a.pm.getApplicationIcon(TvData.PLUTO); } catch (Exception e){}
-        return card(ban!=null?ban:ic, null, ban==null, TvData.PLUTO, CAP_CONTINUE, null, -1, ()->a.launchPkg(TvData.PLUTO));
-    }
-    String plutoResumeGuideArt(String title){
-        if (title==null || title.trim().isEmpty()) return null;
-        for (Map.Entry<String,String> entry:plutoNow.entrySet())
-            if (title.equalsIgnoreCase(entry.getValue())) return plutoArt.get(entry.getKey());
-        return null;
-    }
-    View plutoAppTile(){
-        Drawable ban=null, ic=null;
-        try { ban=a.pm.getApplicationBanner("tv.pluto.android"); ic=a.pm.getApplicationIcon("tv.pluto.android"); } catch (Exception e){}
-        return card(ban!=null?ban:ic, null, ban==null, "tv.pluto.android", "Pluto TV", null, -1, ()->startSafe(plutoIntent(null), "tv.pluto.android"));
-    }
-    void putLive(View v, String slug, boolean attach){ if (slug!=null) liveSlugs.add(slug); liveCache.add(v); if (attach) addCard(v, liveCache.size()-1); }
-    void showLiveCache(){
-        if (a.cardRow.getChildCount()==liveCache.size() && a.cardRow.getChildCount()>0 && a.cardRow.getChildAt(0)==liveCache.get(0)){ applyLiveNow(); return; }
-        a.cardRow.removeAllViews();
-        int i=0; for (View v: liveCache){ if (v.getParent()!=null) ((ViewGroup)v.getParent()).removeView(v); addCard(v, i++); }
-        applyLiveNow();
-    }
-    View plutoTile(String slug, String nm, boolean loadArt){
-        Map<String,Long> plutoIds=plutoIdsCache!=null?plutoIdsCache:new HashMap<>();
-        final Intent in=plutoIntent(slug); Long id=plutoId(plutoIds, nm, slug);
-        View v=card(null, null, false, "tv.pluto.android", nm, null, -1, ()->startSafe(in, "tv.pluto.android"));
-        ImageView big=(ImageView)((GlowFrame)v).inner.getChildAt(0);
-        String art=liveArt(nm, id), logo=plutoLogo.get(nm);
-        if (art!=null && loadArt) setLiveArt(big, art, true, false);
-        else if (logo!=null && loadArt) setLiveArt(big, logo, true, true);
-        else if (art!=null) big.setTag("pend:"+art);
-        else if (logo!=null) big.setTag("pendf:"+logo);
-        liveCaption(v, nm);
-        FrameLayout bar=progressBar(Math.max(0f, liveProgress(nm))); bar.setVisibility(liveProgress(nm)<0?View.GONE:View.VISIBLE);
-        ((GlowFrame)v).inner.addView(bar, a.lp(a.p(BAR_W), a.p(BAR_H), Gravity.BOTTOM, a.p(BAR_X), 0, 0, a.p(BAR_Y)));
-        plutoCaps.add(new Object[]{v, nm, big, id, bar});
-        return v;
-    }
-    /** v96: TV-provider "now" art per channel id, looked up on the pool (was a ContentResolver query per tile on the UI thread); cleared with each guide refresh. */
-    final Map<Long,String> tifArt=new java.util.concurrent.ConcurrentHashMap<>(); final Set<Long> tifAsked=java.util.concurrent.ConcurrentHashMap.newKeySet();
-    String liveArt(String nm, Long id){
-        String art=plutoArt.get(nm); if (!genericArt(art,null)) return art;
-        if (id==null) return null;
-        art=tifArt.get(id);
-        if (art==null && tifAsked.add(id)){
-            try { a.pool.execute(()->{ String r=tifNowArt(id); if (r!=null){ tifArt.put(id, r); a.h.post(this::applyLiveNow); } }); }
-            catch (java.util.concurrent.RejectedExecutionException e){ tifAsked.remove(id); } // activity going away
-        }
-        return genericArt(art,null)?null:art;
-    }
-    /** Focus caption for a channel tile: what's airing now (guide timeline title) over the channel name as the subtitle; the name alone if there is no title. */
-    void liveCaption(View v, String nm){
-        String t=plutoNow.get(nm); boolean has=t!=null && !t.trim().isEmpty();
-        String[] m=new String[]{"tv.pluto.android", has?t:nm, has?nm:null}, old=capMeta.get(v);
-        capMeta.put(v, m);
-        if (old!=null && !java.util.Arrays.equals(old, m) && v.isFocused() && a.cardScroll!=null) showCaption(v, a.cardScroll.getScrollX()); // guide refreshed under the focused tile
-    }
-    void applyLiveNow(){
-        for (Object[] o: plutoCaps){
-            View v=(View)o[0]; String nm=(String)o[1]; ImageView iv=(ImageView)o[2]; Long id=(Long)o[3]; FrameLayout bar=(FrameLayout)o[4];
-            float pr=liveProgress(nm); bar.setVisibility(pr<0?View.GONE:View.VISIBLE); if (pr>=0) setProgress(bar, pr); // from the clock each time the row is shown or the guide refreshes
-            String art=liveArt(nm,id), logo=plutoLogo.get(nm);
-            liveCaption(v, nm);
-            if (art!=null) setLiveArt(iv, art, false, false);
-            else if (logo!=null) setLiveArt(iv, logo, false, true);
-        }
-        if (a.tab==1) updateCardAlphas();
-    }
-    void setLiveArt(ImageView iv, String uri, boolean now, boolean fit){
-        if (iv==null || uri==null) return;
-        Object old=iv.getTag(); if (uri.equals(old) || ("pend:"+uri).equals(old) || ("pendf:"+uri).equals(old)) return;
-        iv.setPadding(fit?a.p(22):0, fit?a.p(16):0, fit?a.p(22):0, fit?a.p(16):0);
-        iv.setScaleType(fit?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER_CROP);
-        if (now || (a.tab==1 && iv.getAlpha()>0)) a.loadInto(iv, uri, fit); else iv.setTag((fit?"pendf:":"pend:")+uri);
-    }
-    String tifNowArt(Long id){
-        if (id==null) return null;
-        long now=System.currentTimeMillis();
-        try (Cursor c=a.getContentResolver().query(TvContract.buildProgramsUriForChannel(id, now, now+60000), null, null, null, null)){
-            if (c!=null && c.moveToFirst()){
-                int i=c.getColumnIndex("poster_art_uri"); String a=i>=0&&!c.isNull(i)?c.getString(i):null;
-                if (a==null){ i=c.getColumnIndex("thumbnail_uri"); a=i>=0&&!c.isNull(i)?c.getString(i):null; }
-                return a;
-            }
-        } catch (Exception e){}
-        return null;
     }
 }

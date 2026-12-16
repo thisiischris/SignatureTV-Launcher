@@ -16,11 +16,9 @@ import java.util.*;
  *  Defaults match the pre-settings behaviour. */
 class LauncherSettings {
     static final String PREF_TEMP_C="temp_c", PREF_CLOCK_24="clock_24", PREF_WX="show_wx";
-    /** Keep the original Live TV pill keys so existing settings survive. */
+    /** Keep the existing Home Tab preference keys so saved settings survive. */
     static final String PILL_PREF="tab_pill%d_%s";
-    /** Pill source for the built-in Live TV content; any other source is an app package, launched on Centre. */
-    static final String SRC_LIVE="@live";
-    static final String[] PILL_DEFAULTS={SegBar.LIVE,"Tab 2","Tab 3"};
+    static final String[] PILL_DEFAULTS={"Tab 1","Tab 2","Tab 3","Tab 4"};
     static final int NAME_MAX=20;
     static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
     static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
@@ -48,7 +46,7 @@ class LauncherSettings {
     /** v120 Apps & Privacy: hidden apps list (Centre on an app shows it again) and the optional PIN (PinLock). */
     static final String PRIVACY="Apps & Privacy", HIDDEN_APPS="Hidden apps", NO_HIDDEN="No hidden apps", SHOW="Show", NONE="None";
     static final String PIN_NOTE="Forgot the PIN? Only clearing the app's data in Android Settings removes it.";
-    final String[] effectivePillSrc={SRC_LIVE,SRC_LIVE,SRC_LIVE};
+    final String[] effectivePillSrc=new String[SegBar.PILL_COUNT];
     static boolean ok(int k){ return k==KeyEvent.KEYCODE_DPAD_CENTER || k==KeyEvent.KEYCODE_ENTER; }
     final MainActivity a; final List<Item> items=new ArrayList<>(), subRows=new ArrayList<>();
     final List<Page> pages=new ArrayList<>();
@@ -75,14 +73,15 @@ class LauncherSettings {
     String pillKey(int index,String suffix){ return String.format(Locale.US,PILL_PREF,index+1,suffix); }
     boolean pillOn(int index){ return flag(pillKey(index,"on"),index==0); }
     String pillName(int index){ String n=a.prefs().getString(pillKey(index,"name"),"").trim(); return n.isEmpty()?PILL_DEFAULTS[index]:n; }
-    /** Resolves the saved source only at settings/tab interaction points, never while drawing. */
-    String refreshPillSrc(int index){ String saved=a.prefs().getString(pillKey(index,"src"), SRC_LIVE); effectivePillSrc[index]=SRC_LIVE.equals(saved)||appLabel(saved)==null||a.tv.guideItems(saved).isEmpty()?SRC_LIVE:saved; return effectivePillSrc[index]; }
+    /** Resolves a saved app source only when installed, visible and publishing guide tiles. */
+    String refreshPillSrc(int index){ String saved=a.prefs().getString(pillKey(index,"src"), "@live"); effectivePillSrc[index]=appLabel(saved)==null||a.tv.guideItems(saved).isEmpty()?null:saved; return effectivePillSrc[index]; }
+    boolean pillShown(int index){ return pillOn(index)&&refreshPillSrc(index)!=null; }
     String pillSrc(int index){ return effectivePillSrc[index]; }
     /** Label of a launchable app (app grid list), or null. */
-    String appLabel(String pkg){ for (String[] ap: a.apps()) if (ap[0].equals(pkg)) return ap[2]; return null; }
-    String srcLabel(String src){ return SRC_LIVE.equals(src) ? SegBar.LIVE : appLabel(src); }
+    String appLabel(String pkg){ for (String[] ap: a.folders.apps(false)) if (ap[0].equals(pkg)) return ap[2]; return null; }
+    String srcLabel(String src){ return src==null?"Choose app":appLabel(src); }
     android.graphics.drawable.Drawable srcIcon(String src){
-        if (SRC_LIVE.equals(src)) return new android.graphics.drawable.Drawable(){ final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG); @Override public void draw(Canvas c){ Rect b=getBounds(); float sw=a.p(1.5f), stand=a.p(3), base=b.bottom-stand-sw; p.setColor(Color.argb(190,255,255,255)); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(sw); c.drawRoundRect(b.left,b.top,b.right,base,a.p(4),a.p(4),p); c.drawLine(b.centerX(),base,b.centerX(),b.bottom-sw,p); c.drawLine(b.left+a.p(5),b.bottom-sw,b.right-a.p(5),b.bottom-sw,p); p.setStyle(Paint.Style.FILL); c.drawCircle(b.centerX(),b.centerY()-stand/2,Math.min(a.p(2), Math.max(1,(base-b.top)/5)),p); } @Override public void setAlpha(int x){} @Override public void setColorFilter(android.graphics.ColorFilter f){} @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;} };
+        if (src==null) return null;
         try { android.content.Intent li=a.pm.getLeanbackLaunchIntentForPackage(src); android.graphics.drawable.Drawable d=a.pm.getApplicationBanner(src); if(d==null&&li!=null)d=a.pm.getActivityBanner(li); if(d==null)d=a.pm.getApplicationIcon(src); return d; } catch(Exception e){ return null; }
     }
 
@@ -107,7 +106,7 @@ class LauncherSettings {
         general.rows.add(new Cycle("Status style", PREF_STATUS_STYLE, STATUS_STYLES));
         general.rows.add(new Flag("Hourly forecast", PREF_HOURLY_ON, false, null, null));
         appearance.rows.add(new Cycle("Theme", Theme.PREF_THEME, Theme.THEMES)); appearance.rows.add(new AccentCycle()); appearance.rows.add(new Flag("Show weather", PREF_WX, true, null, null)); appearance.rows.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
-        for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); pills.rows.add(t); for(Item s:new Item[]{new Name(i),new App(i)}){s.sub=true;t.subs.add(s);pills.rows.add(s);} }
+        for(int i=0;i<SegBar.PILL_COUNT;i++){ PillToggle t=new PillToggle(i); pills.rows.add(t); for(Item s:new Item[]{new Name(i),new App(i)}){s.sub=true;t.subs.add(s);pills.rows.add(s);} }
         wallpaper.rows.add(new MenuFlag("Featured", SettingsController.PREF_HERO)); wallpaper.rows.add(new MenuFlag("Wallpaper", SettingsController.PREF_WALL));
         privacy.rows.add(new Link(HIDDEN_APPS){ @Override String text(){ int n=a.folders.apps(true).size(); return n==0?NONE:String.valueOf(n); } @Override void open(){ a.pin.gate(()->hiddenList(this)); } });
         setPin=new PinLink("Set PIN", a.pin::choose); changePin=new PinLink("Change PIN", a.pin::change);
@@ -179,7 +178,7 @@ class LauncherSettings {
             return join(v);
         }
         if("Appearance".equals(p.title)){ List<String> v=new ArrayList<>(); for(Item it:p.rows)if(it instanceof Cycle)v.add(((Cycle)it).current()); v.add("Weather "+(weatherOn()?"on":"off")); return join(v); }
-        if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<3;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
+        if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<SegBar.PILL_COUNT;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
         if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?"Wallpaper":"Off";
         if(PRIVACY.equals(p.title)) return a.folders.apps(true).size()+" hidden · PIN "+(a.pin.isSet()?"on":"off");
         android.content.pm.PackageInfo info=packageInfo(); return info==null?"Version unavailable":versionLabel(info);
@@ -218,7 +217,7 @@ class LauncherSettings {
         if (sub){ lp.leftMargin=a.p(SUB_INDENT); r.sub=true; }
         into.addView(r, lp);
     }
-    /** Shows the Live TV Name/App rows only while its toggle is on, and the PIN rows that apply (Set PIN, or Change/Remove and the hidden apps lock). */
+    /** Shows each tab's Name/App rows only while its toggle is on, and the PIN rows that apply. */
     void syncSubs(){
         for(Item it:items) if(it instanceof PillToggle){ PillToggle t=(PillToggle)it; for(Item s:t.subs)s.setVisibility(pillOn(t.index)?View.VISIBLE:View.GONE); }
         boolean pin=a.pin.isSet(); setPin.setVisibility(pin?View.GONE:View.VISIBLE); for(View v:pinRows)v.setVisibility(pin?View.VISIBLE:View.GONE);
@@ -239,7 +238,7 @@ class LauncherSettings {
         topPage.rows.get(0).requestFocus();
     }
     /** Rows re-read their prefs: pill sources (installs/uninstalls, a restored backup), every row's value, the rows that show. */
-    void reload(){ for(int i=0;i<3;i++) refreshPillSrc(i); for (Item it: items) it.invalidate(); syncSubs(); }
+    void reload(){ for(int i=0;i<SegBar.PILL_COUNT;i++) refreshPillSrc(i); for (Item it: items) it.invalidate(); syncSubs(); }
     /** A backup or restore finished (or found no picker): its row shows the result. */
     void backupChanged(){ backupRow.invalidate(); restoreRow.invalidate(); }
     void close(){
@@ -261,17 +260,17 @@ class LauncherSettings {
         screen.removeView(sub); sub=null; field=null; subRows.clear();
         page.setVisibility(View.VISIBLE); subFrom.invalidate(); subFrom.requestFocus();
     }
-    /** Source picker: built-in Live TV, then the launchable apps that are not hidden; the current source is ticked and focused. */
+    /** Source picker: guide-publishing apps that are not hidden; the current source is ticked and focused. */
     void pick(App from){
         int index=from.index; refreshPillSrc(index);
-        List<Choice> ch=new ArrayList<>(); ch.add(new Choice(SRC_LIVE, SegBar.LIVE));
+        List<Choice> ch=new ArrayList<>();
         for (String[] ap: a.folders.apps(false)) { List<Object[]> guide=a.tv.guideItems(ap[0]); if(!guide.isEmpty()) ch.add(new Choice(ap[0], ap[2])); }
-        String src=pillSrc(index); Choice at=ch.get(0);
+        String src=pillSrc(index); Choice at=ch.isEmpty()?null:ch.get(0);
         for (Choice c: ch) if (c.src.equals(src)){ at=c; break; }
-        at.current=true; subRows.addAll(ch);
+        if(at!=null) at.current=true; subRows.addAll(ch);
         LinearLayout list=new LinearLayout(a); list.setOrientation(LinearLayout.VERTICAL); addRows(list, subRows);
         openSub(from, PILL_DEFAULTS[index]+" App").addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
-        at.requestFocus();
+        if(at!=null) at.requestFocus(); else from.requestFocus();
     }
     /** Hidden apps list in place of the panel; Centre on an app shows it again and the list refills in place. */
     void hiddenList(Item from){
@@ -366,7 +365,7 @@ class LauncherSettings {
             pt.setTextSize(a.p(SettingsController.Row.LABEL));pt.setColor(fo?SettingsController.Row.FG_FOCUS:SUMMARY_COLOR);String hint=NEXT.trim();c.drawText(hint,w-a.p(SettingsController.Row.PAD)-pt.measureText(hint),baseline(h),pt);
         }
     }
-    /** Live TV toggle; its Name/App sub-rows follow it and hide when it is turned off. */
+    /** Home Tab toggle; its Name/App sub-rows follow it and hide when it is turned off. */
     class PillToggle extends Flag {
         final int index;
         final List<Item> subs=new ArrayList<>();
@@ -444,7 +443,7 @@ class LauncherSettings {
     class Choice extends Item {
         final String src; boolean current;
         Choice(String src, String label){ super(label); this.src=src; leading=srcIcon(src); }
-        @Override void act(int k){ if (!ok(k)) return; int index=((App)subFrom).index; String name=SRC_LIVE.equals(src)?"":label; a.prefs().edit().putString(pillKey(index,"src"), src).putString(pillKey(index,"name"), name).apply(); effectivePillSrc[index]=src; applyLive(); closeSub(); }
+        @Override void act(int k){ if (!ok(k)) return; int index=((App)subFrom).index; String name=label; a.prefs().edit().putString(pillKey(index,"src"), src).putString(pillKey(index,"name"), name).apply(); effectivePillSrc[index]=src; applyLive(); closeSub(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ if (current) drawRight(c, w, h, fo, CHECK); }
     }
 }

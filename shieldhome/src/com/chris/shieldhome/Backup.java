@@ -24,8 +24,8 @@ class Backup {
     static final String T_BOOL="b", T_INT="i", T_LONG="l", T_FLOAT="f", T_STRING="s", T_SET="ss";
     /** Caches, never exported or restored: MET forecast (met_*), weather values and the IP location cache (wx_*, incl. wx_lat, wx_lon, wx_loc_at), TVmaze (wn_*). */
     static final String[] SKIP_PREFIXES={"met_","wx_","wn_"};
-    /** Runtime state: remembered home focus (FocusController), the last Live channel mix (CardsController), DimService's applied level. */
-    static final Set<String> SKIP_KEYS=new HashSet<>(Arrays.asList("f_sec","f_idx","f_key","f_tab",CardsController.PREF_LIVE_PICKS,"dimpct"));
+    /** Runtime state: remembered home focus (FocusController), DimService's applied level. */
+    static final Set<String> SKIP_KEYS=new HashSet<>(Arrays.asList("f_sec","f_idx","f_key","f_tab","dimpct"));
     static final String SAVED="Saved", RESTORED="Restored", READ_FAILED="Couldn't read file", SAVE_FAILED="Couldn't save file", NO_PICKER="No file picker";
     final MainActivity a;
     /** Last result, shown as the Backup and Restore rows' values; "" until one ran. */

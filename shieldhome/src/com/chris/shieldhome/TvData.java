@@ -290,22 +290,6 @@ class TvData {
         return out;
     }
     static String shortPkg(String pkg) { int i = pkg.lastIndexOf('.'); return i < 0 ? pkg : pkg.substring(i + 1); }
-    static final String PLUTO = "tv.pluto.android";
-    /** Pluto's latest unfinished watch-next row as a Play Next pick slot {pkg, caption, thumb, intent, progress}, or null if Pluto publishes none. */
-    Object[] plutoResume() {
-        try (Cursor c = a.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI, null, null, null, TvContract.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS + " DESC")) {
-            int rows = 0;
-            while (c != null && c.moveToNext()) {
-                if (!PLUTO.equals(s(c, "package_name"))) continue; rows++;
-                int type = (int) l(c, "watch_next_type");
-                if ((type != WN_CONTINUE && type != WN_NEXT) || finished(l(c, "last_playback_position_millis"), l(c, "duration_millis"))) continue;
-                Object[] o = prog(c, true);
-                if (o != null && o[2] != null) { android.util.Log.i("ShieldHome", "pluto resume: watch-next row (" + rows + " pluto rows)"); return o; }
-            }
-            android.util.Log.i("ShieldHome", "pluto resume: none (" + rows + " pluto watch-next rows)");
-        } catch (Exception e) { android.util.Log.w("ShieldHome", "pluto resume " + e); }
-        return null;
-    }
     /** True (and marks seen) when pkg|title and intent uri are not in the featured card or already in Play Next. */
     static boolean fresh(String pkg, String title, String uri, Set<String> feat, Set<String> seen) {
         String pkTitle = title == null ? null : pkg + "|" + title;
@@ -344,18 +328,6 @@ class TvData {
             if (b.contains(k)) return true;
         return false;
     }
-    Map<String, Long> queryPlutoIds() {
-        Map<String, Long> plutoIds = new HashMap<>();
-        try (Cursor c = a.getContentResolver().query(TvContract.Channels.CONTENT_URI, null, null, null, null)) {
-            while (c != null && c.moveToNext()) {
-                if (!"tv.pluto.android".equals(s(c, "package_name"))) continue;
-                String nm = s(c, "display_name");
-                if (nm != null) plutoIds.put(nm, l(c, "_id"));
-            }
-        } catch (Exception e) { android.util.Log.w("ShieldHome", "channels " + e); }
-        return plutoIds;
-    }
-
     Object[] prog(Cursor c, boolean watchNext) {
         String pkg = s(c, "package_name"), title = s(c, "title");
         String thumb = landArt(s(c, "thumbnail_uri"), s(c, "poster_art_uri"));

@@ -5,9 +5,9 @@ import android.view.*;
 import android.widget.*;
 
 class SegBar extends LinearLayout {
-    static final String PLAY="Play Next", LIVE="Live TV";
+    static final String PLAY="Play Next";
     static final float SEG_PAD=36f;
-    static final int PLAY_TAB=0, LIVE_TAB=1, PILL_COUNT=3;
+    static final int PLAY_TAB=0, OTHER_TAB=1, PILL_COUNT=4;
     final MainActivity activity;
     TextView play; final TextView[] pills=new TextView[PILL_COUNT];
     View sel;
@@ -19,7 +19,7 @@ class SegBar extends LinearLayout {
         super(activity); this.activity=activity;
         setOrientation(HORIZONTAL); setGravity(Gravity.CENTER_VERTICAL); setPadding(0,0,0,0); setWillNotDraw(false); setClipChildren(false); setClipToPadding(false);
         play=seg(PLAY,PLAY_TAB);
-        for(int i=0;i<PILL_COUNT;i++){ final int index=i; pills[i]=seg("",(index+1)); pills[i].setOnClickListener(v->{ String src=activity.launcher.refreshPillSrc(index); if(!LauncherSettings.SRC_LIVE.equals(src)) activity.launchPkg(src); }); }
+        for(int i=0;i<PILL_COUNT;i++){ final int index=i; pills[i]=seg("",(index+1)); pills[i].setOnClickListener(v->{ String src=activity.launcher.refreshPillSrc(index); if(src!=null) activity.launchPkg(src); }); }
         size();
     }
 
@@ -31,9 +31,8 @@ class SegBar extends LinearLayout {
     void segFocus(View v,boolean focused){
         if(focused){
             sel=v;
-            if(v!=play){ int index=tabOf(v)-1; String src=activity.launcher.refreshPillSrc(index);
-                if(!LauncherSettings.SRC_LIVE.equals(src)){ if(!src.equals(activity.cards.focusApp)){activity.cards.focusApp=src;activity.refreshCards();activity.resetCardRow();} }
-                else pick(LIVE_TAB);
+            if(v!=play){ activity.tab=OTHER_TAB; int index=tabOf(v)-1; String src=activity.launcher.refreshPillSrc(index);
+                if(src!=null){ boolean changed=!src.equals(activity.cards.focusApp); activity.cards.focusApp=src; if(changed){activity.refreshCards();activity.resetCardRow();} }
             }else pick(PLAY_TAB);
             lift(true); slide(hw>0); color();
         }else post(()->{ if(!hasFocus()){ lift(false); slide(true); color(); } });
@@ -47,9 +46,9 @@ class SegBar extends LinearLayout {
     void apply(boolean playNext){
         for(int i=0;i<PILL_COUNT;i++)activity.launcher.refreshPillSrc(i);
         activity.cards.focusApp=null;boolean had=hasFocus();show(play,playNext);boolean any=playNext;
-        for(int i=0;i<PILL_COUNT;i++){TextView t=pills[i];t.setTag(i+1);t.setText(activity.launcher.pillName(i));show(t,activity.launcher.pillOn(i));any|=t.getVisibility()==VISIBLE;}
-        setVisibility(any?VISIBLE:GONE); View active=sel!=null&&sel.getVisibility()==VISIBLE&&sel.hasFocus()?sel:tabSeg(); activity.tab=any&&active==play?PLAY_TAB:LIVE_TAB;
-        if(active!=play&&any){String src=activity.launcher.refreshPillSrc(tabOf(active)-1);if(!LauncherSettings.SRC_LIVE.equals(src))activity.cards.focusApp=src;}
+        for(int i=0;i<PILL_COUNT;i++){TextView t=pills[i];t.setTag(i+1);t.setText(activity.launcher.pillName(i));show(t,activity.launcher.pillShown(i));any|=t.getVisibility()==VISIBLE;}
+        setVisibility(any?VISIBLE:GONE); View active=sel!=null&&sel.getVisibility()==VISIBLE&&sel.hasFocus()?sel:tabSeg(); activity.tab=any&&active==play?PLAY_TAB:any?OTHER_TAB:PLAY_TAB;
+        if(active!=play&&any){String src=activity.launcher.refreshPillSrc(tabOf(active)-1);if(src!=null)activity.cards.focusApp=src;}
         if(had&&!hasFocus()){if(any)active.requestFocus();else activity.focus.focusHomeApp();} size();slide(false);color();
     }
     void size(){float max=play.getPaint().measureText(play.getText().toString());for(TextView t:pills)max=Math.max(max,t.getPaint().measureText(t.getText().toString()));int width=Math.round(max)+activity.p(SEG_PAD);for(int i=0;i<getChildCount();i++)getChildAt(i).getLayoutParams().width=width;requestLayout();}
