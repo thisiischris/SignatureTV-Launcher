@@ -2,12 +2,14 @@ package com.chris.shieldhome;
 
 import android.app.*;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.graphics.*;
 import android.os.IBinder;
 import android.view.*;
 
 /** Screen dimmer: a full-screen, non-touchable translucent black overlay (like Twilight). Needs SYSTEM_ALERT_WINDOW. */
 public class DimService extends Service {
+    static final int NOTIF_ID = 1;
     View v; WindowManager wm;
     @Override public IBinder onBind(Intent i){ return null; }
     @Override public int onStartCommand(Intent i, int f, int id){
@@ -16,7 +18,9 @@ public class DimService extends Service {
         if (pct<=0){ stopSelf(); return START_NOT_STICKY; }
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("dim","Screen dimmer",NotificationManager.IMPORTANCE_MIN));
-        startForeground(1, new Notification.Builder(this,"dim").setContentTitle("Screen dimmer on").setSmallIcon(android.R.drawable.ic_menu_view).build());
+        Notification n = new Notification.Builder(this,"dim").setContentTitle("Screen dimmer on").setSmallIcon(android.R.drawable.ic_menu_view).build();
+        if (android.os.Build.VERSION.SDK_INT>=34) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        else startForeground(NOTIF_ID, n);
         wm = getSystemService(WindowManager.class);
         if (v==null){
             v = new View(this); v.setBackgroundColor(Color.BLACK);
