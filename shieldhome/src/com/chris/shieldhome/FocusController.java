@@ -111,8 +111,6 @@ class FocusController {
         if (a.searchTyping && hz) return false;
         View f = a.getCurrentFocus();
         if (f == null) return e.getAction() == KeyEvent.ACTION_DOWN && restoreNow(); // focus lost to a rebuild: recover instead of a dead d-pad
-        if (f == a.settings.icon && k == KeyEvent.KEYCODE_DPAD_UP)
-            return e.getAction() != KeyEvent.ACTION_DOWN || a.settings.iconKey(); // Up from the menu goes to the dim pill
         int sec = secOf(f);
         if (sec < 0) return false;
         if (e.getAction() != KeyEvent.ACTION_DOWN) return false; // ponytail: let ACTION_UP through
@@ -135,7 +133,6 @@ class FocusController {
         }
         if (t != null && t != f) {
             if (t == a.heroBtn) { t.setVisibility(View.VISIBLE); t.setFocusable(true); }
-            if (t == a.settings.icon) { a.settings.focusIcon(); return true; }
             t.requestFocus();
             if (t.getParent() == a.homeGrid){
                 int i = a.homeGrid.indexOfChild(t);
@@ -168,7 +165,7 @@ class FocusController {
         if (k != KeyEvent.KEYCODE_BACK || closeOverlay()) return k == KeyEvent.KEYCODE_BACK;
         backLong = true;
         android.util.Log.i("ShieldHome", "back long -> settings");
-        try { a.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception x) {}
+        a.openAndroidSettings();
         return true;
     }
 
@@ -219,7 +216,6 @@ class FocusController {
             if (a.searchOpen){ if (a.speakV!=null) o.add(a.speakV); if (a.typeV!=null) o.add(a.typeV); }
             else if (a.searchTyping && a.searchField!=null) o.add(a.searchField);
             else if (a.searchV != null && a.searchV.getVisibility() == View.VISIBLE) o.add(a.searchV);
-            if (a.settings.icon != null) o.add(a.settings.icon); // menu sits at the end of the top-bar row (Right from Search)
         } else if (sec == 1) { if (a.heroShown() && a.heroBtn != null) o.add(a.heroBtn); else if (a.wallpaper.lockShown()) o.add(a.wallpaper.lock); }
         else if (sec == 2) { if (a.tabBar.getVisibility()==View.VISIBLE) for (int i = 0; i < a.tabBar.getChildCount(); i++) addVisibleFocusable(o, a.tabBar.getChildAt(i)); }
         else if (sec == 3) {
@@ -257,7 +253,6 @@ class FocusController {
         if (a.homeGrid == null || a.cardRow == null) return -1;
         for (View x = f; x != null; x = x.getParent() instanceof View ? (View) x.getParent() : null) {
             if (x == a.gear || x == a.topSettings || x == a.searchV || x == a.speakV || x == a.typeV || x == a.searchField) return 0;
-            if (x == a.settings.icon) return 0;
             if (x == a.heroG || x == a.wallpaper.lock) return 1;
             if (x.getParent() == a.tabBar) return 2;
             if (x.getParent() == a.cardRow) return 3;

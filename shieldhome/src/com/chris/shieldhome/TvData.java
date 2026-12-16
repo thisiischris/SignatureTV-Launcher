@@ -33,13 +33,11 @@ class TvData {
     List<String[]> queryApps() {
         List<ResolveInfo> l = a.pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0);
         List<String[]> out = new ArrayList<>();
-        String[] settings = null;
         for (ResolveInfo ri : l) {
             String pk = ri.activityInfo.packageName;
-            if (pk.equals(a.getPackageName())) continue;
+            if (pk.equals(a.getPackageName()) || pk.equals("com.android.tv.settings")) continue;
             String[] e = {pk, ri.activityInfo.name, ri.loadLabel(a.pm).toString()};
-            if (pk.equals("com.android.tv.settings")) { e[2] = "Settings"; settings = e; }
-            else out.add(e);
+            out.add(e);
         }
         final List<String> pref = Arrays.asList("com.netflix.ninja","com.disney.disneyplus","com.hulu.livingroomplus","com.wbd.stream","com.amazon.amazonvideo.livingroom","com.plexapp.android","com.google.android.youtube.tv","com.spotify.tv.android","com.crunchyroll.crunchyroid","org.xbmc.kodi","com.bydeluxe.d3.android.program.starz");
         Collections.sort(out, (x, y) -> {
@@ -47,7 +45,6 @@ class TvData {
             if (ia < 0) ia = 99; if (ib < 0) ib = 99;
             return ia != ib ? ia - ib : x[2].compareToIgnoreCase(y[2]);
         });
-        if (settings != null) out.add(settings);
         return out;
     }
 

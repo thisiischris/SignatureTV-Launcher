@@ -9,7 +9,8 @@ import android.widget.*;
 class GlowFrame extends FrameLayout {
         /** v87: colour halo on focus, tinted from the tile's own content: peak alpha, sample size for the colour read, vertical nudge (units). */
         static final int HALO_ALPHA=105, SAMPLE_W=32, SAMPLE_H=18; static final float HALO_DY=3f;
-        final MainActivity activity; FrameLayout inner; float radius; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
+        static final float APP_RIM_STROKE=LauncherSettings.HIGHLIGHT_STROKE, APP_RIM_INSET=0.75f;
+        final MainActivity activity; FrameLayout inner; float radius; boolean appTile; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG), rim=new Paint(Paint.ANTI_ALIAS_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
         Bitmap sample; Canvas sampleC;
         GlowFrame(MainActivity activity, Context c, FrameLayout in, float r){ super(c); this.activity=activity; inner=in; radius=r; setClipChildren(false); setClipToPadding(false); setClipToOutline(false); setWillNotDraw(false); setLayerType(View.LAYER_TYPE_NONE, null); forceHasOverlappingRendering(false);
             shPad=activity.p(48);
@@ -38,5 +39,10 @@ class GlowFrame extends FrameLayout {
                 if (haloBm!=null){ hp.setColor(tint); hp.setAlpha((int)(HALO_ALPHA*g)); /* ALPHA_8 mask: drawn in the paint colour */ c.drawBitmap(haloBm,-shPad,-shPad+activity.p(HALO_DY),hp); }
             }
             super.draw(c);
+            if(appTile && isFocused() && activity.prefs().getBoolean(LauncherSettings.PREF_ICON_HIGHLIGHT,false)){
+                rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(activity.p(APP_RIM_STROKE)); rim.setColor(LauncherSettings.HIGHLIGHT_COLOR);
+                float inset=activity.p(APP_RIM_INSET);
+                c.drawRoundRect(inset,inset,getWidth()-inset,getHeight()-inset,radius,radius,rim);
+            }
         }
     }

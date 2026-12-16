@@ -84,7 +84,6 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy(){
         dataGen++; heroLoadGen++;
         try { unregisterReceiver(pkgRx); } catch (Exception e){}
-        if (settings!=null) settings.stop();
         if (wallpaper!=null) wallpaper.onDestroy();
         pool.shutdownNow();
         if (searchDim!=null) searchDim.stopDimCallbacks();
@@ -110,7 +109,6 @@ public class MainActivity extends Activity {
     boolean editLp=false;
     @Override public void onWindowFocusChanged(boolean has){ super.onWindowFocusChanged(has); if (!has && dimSlide) closeDimSlide(); }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
-        if (settings.open) return settings.key(e);
         if (launcher.open) return launcher.key(e);
         if (dimSlide) return grid.dimSlideKey(e);
         if (appMenu!=null) return grid.menuKey(e);
@@ -251,8 +249,7 @@ public class MainActivity extends Activity {
         FrameLayout f = new FrameLayout(this); GradientDrawable bg = tileBg(f);
         Drawable banner = null; ComponentName cn = new ComponentName(pkg, cls);
         try { banner = pm.getActivityBanner(cn); if (banner==null) banner = pm.getApplicationBanner(pkg); } catch (Exception e) {}
-        boolean settings = pkg.equals("com.android.tv.settings");
-        if (banner != null && !settings){
+        if (banner != null){
             ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.CENTER_CROP); iv.setImageDrawable(banner);
             bg.setColor(brandColor(banner, true)); bg.setStroke(0, 0);
             f.addView(iv, new FrameLayout.LayoutParams(-1,-1));
@@ -260,7 +257,7 @@ public class MainActivity extends Activity {
             f.addView(sheen, new FrameLayout.LayoutParams(-1,-1));
         } else {
             Drawable icon = null; try { icon = pm.getActivityIcon(cn);} catch(Exception e){}
-            bg.setColor(settings ? TILE : brandColor(icon, false));
+            bg.setColor(brandColor(icon, false));
             iconLabel(f, icon, label);
         }
         final Intent li = new Intent(Intent.ACTION_MAIN).setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -359,6 +356,7 @@ public class MainActivity extends Activity {
 
     boolean installed(String p){ try { pm.getApplicationInfo(p,0); return true; } catch(Exception e){ return false; } }
     void launchPkg(String pkg){ Intent i = pm.getLeanbackLaunchIntentForPackage(pkg); if (i==null) i = pm.getLaunchIntentForPackage(pkg); if (i!=null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+    void openAndroidSettings(){ try { Intent i=pm.getLeanbackLaunchIntentForPackage("com.android.tv.settings"); if(i==null)i=new Intent(android.provider.Settings.ACTION_SETTINGS); startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch(Exception e){} }
 
     // ---------- v6: quick settings, featured toggle, dimmer, weather ----------
     PillView searchV, speakV, typeV; LinearLayout searchSplit; EditText searchField; TextView heroLabel;

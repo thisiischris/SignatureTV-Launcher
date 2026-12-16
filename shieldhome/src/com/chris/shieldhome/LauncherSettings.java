@@ -16,25 +16,28 @@ import java.util.*;
 class LauncherSettings {
     static final String PREF_TEMP_C="temp_c", PREF_CLOCK_24="clock_24", PREF_WX="show_wx";
     /** Keep the original Live TV pill keys so existing settings survive. */
-    static final String PILL_ON="tab_pill1_on", PILL_NAME="tab_pill1_name", PILL_SRC="tab_pill1_src";
+    static final String PILL_PREF="tab_pill%d_%s";
     /** Pill source for the built-in Live TV content; any other source is an app package, launched on Centre. */
     static final String SRC_LIVE="@live";
-    static final String PILL_DEFAULT=SegBar.LIVE;
+    static final String[] PILL_DEFAULTS={SegBar.LIVE,"Pill 2","Pill 3"};
     static final int NAME_MAX=20;
     static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
+    static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
     static final float W=300f, TITLE=13f, TITLE_H=34f;
-    static final float HEADER_H=58f, HEADER_PAD=18f, HEADER_ICON=26f, HEADER_GAP=10f, HEADER_TITLE=16f;
+    static final float HEADER_H=66f, HEADER_PAD=18f, HEADER_ICON=30f, HEADER_GAP=11f, HEADER_TITLE=18f;
+    static final float SECTION_H=22f, SECTION_GAP=7f, HIGHLIGHT_STROKE=1f;
     static final long SLIDE_MS=240;
     static final android.view.animation.Interpolator SLIDE_EASE=new android.view.animation.PathInterpolator(0.2f,0f,0f,1f);
-    static final int HEADER_TITLE_COLOR=Color.rgb(245,245,250), HEADER_DIVIDER=Color.argb(32,255,255,255);
-    static final int FILL=SettingsController.PANEL_FILL;
+    static final int HEADER_TITLE_COLOR=Color.rgb(245,245,250), HEADER_DIVIDER=Color.argb(45,255,255,255);
+    static final int FILL=Color.argb(232,36,34,47), HEADER_FILL=Color.argb(238,27,26,37);
+    static final int SECTION_COLOR=Color.argb(145,255,255,255), HIGHLIGHT_COLOR=Color.argb(75,180,205,255);
     /** Marks the current choice in the source picker. */
     static final String CHECK="✓";
     /** Data-source credit under the rows (MET Norway licence attribution); not focusable. */
     static final String CREDIT="Weather data from MET Norway";
     static final float CREDIT_H=18f, CREDIT_TEXT=8.5f;
     static final int CREDIT_COLOR=Color.argb(110,255,255,255);
-    String effectivePillSrc=SRC_LIVE;
+    final String[] effectivePillSrc={SRC_LIVE,SRC_LIVE,SRC_LIVE};
     static boolean ok(int k){ return k==KeyEvent.KEYCODE_DPAD_CENTER || k==KeyEvent.KEYCODE_ENTER; }
     final MainActivity a; final List<Item> items=new ArrayList<>(), subRows=new ArrayList<>();
     FrameLayout screen; ScrollView page; boolean open;
@@ -48,11 +51,12 @@ class LauncherSettings {
     /** wx_t is stored in °F. */
     String temp(int f){ return flag(PREF_TEMP_C, false) ? Math.round((f-32)*5f/9f)+"°C" : f+"°F"; }
 
-    boolean pillOn(){ return flag(PILL_ON, true); }
-    String pillName(){ String n=a.prefs().getString(PILL_NAME, "").trim(); return n.isEmpty() ? PILL_DEFAULT : n; }
+    String pillKey(int index,String suffix){ return String.format(Locale.US,PILL_PREF,index+1,suffix); }
+    boolean pillOn(int index){ return flag(pillKey(index,"on"),index==0); }
+    String pillName(int index){ String n=a.prefs().getString(pillKey(index,"name"),"").trim(); return n.isEmpty()?PILL_DEFAULTS[index]:n; }
     /** Resolves the saved source only at settings/tab interaction points, never while drawing. */
-    String refreshPillSrc(){ String saved=a.prefs().getString(PILL_SRC, SRC_LIVE); effectivePillSrc=SRC_LIVE.equals(saved)||appLabel(saved)==null||a.tv.guideItems(saved).isEmpty()?SRC_LIVE:saved; return effectivePillSrc; }
-    String pillSrc(){ return effectivePillSrc; }
+    String refreshPillSrc(int index){ String saved=a.prefs().getString(pillKey(index,"src"), SRC_LIVE); effectivePillSrc[index]=SRC_LIVE.equals(saved)||appLabel(saved)==null||a.tv.guideItems(saved).isEmpty()?SRC_LIVE:saved; return effectivePillSrc[index]; }
+    String pillSrc(int index){ return effectivePillSrc[index]; }
     /** Label of a launchable app (app grid list), or null. */
     String appLabel(String pkg){ for (String[] ap: a.apps()) if (ap[0].equals(pkg)) return ap[2]; return null; }
     String srcLabel(String src){ return SRC_LIVE.equals(src) ? SegBar.LIVE : appLabel(src); }
@@ -72,11 +76,16 @@ class LauncherSettings {
         items.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
         items.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         items.add(new Flag("Show weather", PREF_WX, true, null, null));
+        items.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
         // Keep the brand header fixed while only the settings rows scroll.
         LinearLayout rows=new LinearLayout(a); rows.setOrientation(LinearLayout.VERTICAL);
         addRows(rows, items);
-        PillToggle t=new PillToggle(); items.add(t); addRow(rows, t, false);
-        for (Item sub: new Item[]{new Name(), new App()}){ items.add(sub); t.subs.add(sub); addRow(rows, sub, true); }
+        addSection(rows, "Wallpaper");
+        for (Item it: new Item[]{new MenuFlag("Featured", SettingsController.PREF_HERO), new MenuFlag("Wallpaper", SettingsController.PREF_WALL)}){ items.add(it); addRow(rows,it,false); }
+        for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); items.add(t); addRow(rows,t,false); for(Item sub:new Item[]{new Name(i),new App(i)}){items.add(sub);t.subs.add(sub);addRow(rows,sub,true);} }
+        addSection(rows,"System");
+        Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
+        items.add(androidSettings); addRow(rows,androidSettings,false);
         syncSubs();
         TextView credit=a.text(CREDIT, CREDIT_TEXT, CREDIT_COLOR, "sans-serif"); credit.setGravity(Gravity.CENTER); credit.setFocusable(false);
         rows.addView(credit, new LinearLayout.LayoutParams(-1, a.p(CREDIT_H)));
@@ -91,14 +100,18 @@ class LauncherSettings {
     void addHeader(LinearLayout into){
         LinearLayout header=new LinearLayout(a); header.setGravity(Gravity.CENTER_VERTICAL); header.setOrientation(LinearLayout.HORIZONTAL);
         header.setPadding(a.p(HEADER_PAD), 0, a.p(HEADER_PAD), 0);
+        GradientDrawable band=new GradientDrawable(); band.setColor(HEADER_FILL); header.setBackground(band);
         ImageView icon=new ImageView(a); icon.setImageResource(R.drawable.ic_launcher); icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         header.addView(icon, new LinearLayout.LayoutParams(a.p(HEADER_ICON), a.p(HEADER_ICON)));
         TextView title=a.text("Signature TV", HEADER_TITLE, HEADER_TITLE_COLOR, "sans-serif-medium");
         LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-2, -2); titleLp.leftMargin=a.p(HEADER_GAP); header.addView(title,titleLp);
         into.addView(header,new LinearLayout.LayoutParams(-1,a.p(HEADER_H)));
-        View divider=new View(a); divider.setBackgroundColor(HEADER_DIVIDER);
-        into.addView(divider,new LinearLayout.LayoutParams(-1,a.p(1)));
+        View shade=new View(a); shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{Color.argb(55,0,0,0),Color.argb(24,0,0,0),Color.TRANSPARENT}));
+        into.addView(shade,new LinearLayout.LayoutParams(-1,a.p(5)));
+        View divider=new View(a); divider.setBackgroundColor(HEADER_DIVIDER); into.addView(divider,new LinearLayout.LayoutParams(-1,a.p(1)));
     }
+    void addSection(LinearLayout into, String title){ TextView t=a.text(title, 9.5f, SECTION_COLOR, "sans-serif-medium"); t.setGravity(Gravity.CENTER_VERTICAL); t.setPadding(a.p(SettingsController.Row.PAD),0,0,0); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.p(SECTION_H)); lp.topMargin=a.p(SECTION_GAP); into.addView(t,lp); }
+    void refreshMenuFlags(){ for(Item it:items) if(it instanceof MenuFlag) it.invalidate(); }
     /** Rounded panel with a centred title; the list and sub-dialogs share it. */
     LinearLayout panel(String title){
         LinearLayout p=new LinearLayout(a); p.setOrientation(LinearLayout.VERTICAL);
@@ -113,12 +126,12 @@ class LauncherSettings {
     /** Adds a row under the previous one; sub = a pill's Name/Shows row, indented so it reads as belonging to the toggle above. */
     void addRow(LinearLayout into, Item r, boolean sub){
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H));
-        if (into.getChildCount()>1) lp.topMargin=a.p(SettingsController.ROW_GAP); // child 0 is the title
+        if (into.getChildCount()>0) lp.topMargin=a.p(SettingsController.ROW_GAP);
         if (sub){ lp.leftMargin=a.p(SUB_INDENT); r.sub=true; }
         into.addView(r, lp);
     }
     /** Shows the Live TV Name/App rows only while its toggle is on. */
-    void syncSubs(){ for (Item it: items) if (it instanceof PillToggle) for (Item s: ((PillToggle)it).subs) s.setVisibility(pillOn()?View.VISIBLE:View.GONE); }
+    void syncSubs(){ for(Item it:items) if(it instanceof PillToggle){ PillToggle t=(PillToggle)it; for(Item s:t.subs)s.setVisibility(pillOn(t.index)?View.VISIBLE:View.GONE); } }
     /** Scrolls when taller than the screen; focusing a row scrolls it into view. */
     ScrollView scroll(View content){ ScrollView s=new ScrollView(a); s.setVerticalScrollBarEnabled(false); s.addView(content); return s; }
     FrameLayout.LayoutParams sidePanel(){ return a.lp(a.p(W), -1, Gravity.LEFT|Gravity.TOP, 0, 0, 0, 0); }
@@ -126,7 +139,7 @@ class LauncherSettings {
     void show(){
         if (open) return;
         open=true;
-        refreshPillSrc();
+        for(int i=0;i<3;i++) refreshPillSrc(i);
         screen.animate().cancel(); screen.setAlpha(1f); screen.setTranslationX(-a.p(W)); screen.setVisibility(View.VISIBLE); screen.bringToFront();
         screen.animate().translationX(0).setDuration(SLIDE_MS).setInterpolator(SLIDE_EASE).start();
         for (Item it: items) it.invalidate(); // pill sources may have changed with installs/uninstalls
@@ -154,14 +167,14 @@ class LauncherSettings {
     }
     /** Source picker: built-in Live TV, then the launchable apps; the current source is ticked and focused. */
     void pick(App from){
-        refreshPillSrc();
+        int index=from.index; refreshPillSrc(index);
         List<Choice> ch=new ArrayList<>(); ch.add(new Choice(SRC_LIVE, SegBar.LIVE));
         for (String[] ap: a.apps()) { List<Object[]> guide=a.tv.guideItems(ap[0]); if(!guide.isEmpty()) ch.add(new Choice(ap[0], ap[2])); }
-        String src=pillSrc(); Choice at=ch.get(0);
+        String src=pillSrc(index); Choice at=ch.get(0);
         for (Choice c: ch) if (c.src.equals(src)){ at=c; break; }
         at.current=true; subRows.addAll(ch);
         LinearLayout list=new LinearLayout(a); list.setOrientation(LinearLayout.VERTICAL); addRows(list, subRows);
-        openSub(from, "Live TV App").addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
+        openSub(from, PILL_DEFAULTS[index]+" App").addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
         at.requestFocus();
     }
     /** Rename field: the on-screen keyboard's Done/Enter saves (an empty name restores the default), Back cancels. */
@@ -177,7 +190,7 @@ class LauncherSettings {
         field.setSingleLine(true); field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         field.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(NAME_MAX)});
-        field.setHint(PILL_DEFAULT); field.setText(pillName()); field.setSelection(field.length());
+        field.setHint(PILL_DEFAULTS[from.index]); field.setText(pillName(from.index)); field.setSelection(field.length());
         field.setTextColor(SettingsController.Row.FG_FOCUS); field.setHintTextColor(SettingsController.Row.VALUE);
         a.ts(field, SettingsController.Row.LABEL); field.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         field.setIncludeFontPadding(false); field.setGravity(Gravity.CENTER_VERTICAL); field.setMinHeight(0); field.setMinimumHeight(0);
@@ -185,12 +198,12 @@ class LauncherSettings {
         GradientDrawable bg=new GradientDrawable(); bg.setColor(Color.WHITE); bg.setCornerRadius(a.p(SettingsController.ROW_H)/2f); field.setBackground(bg);
         field.setOnEditorActionListener((v, id, ev)->{
             if (ev==null || ev.getAction()==KeyEvent.ACTION_DOWN){
-                a.prefs().edit().putString(PILL_NAME, field.getText().toString().trim()).apply(); applyLive();
+            a.prefs().edit().putString(pillKey(from.index,"name"), field.getText().toString().trim()).apply(); applyLive();
                 closeSub();
             }
             return true;
         });
-        openSub(from, "Live TV Name").addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
+        openSub(from, PILL_DEFAULTS[from.index]+" Name").addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
         a.searchDim.showKb(field);
     }
 
@@ -220,9 +233,16 @@ class LauncherSettings {
     }
     /** Live TV toggle; its Name/App sub-rows follow it and hide when it is turned off. */
     class PillToggle extends Flag {
+        final int index;
         final List<Item> subs=new ArrayList<>();
-        PillToggle(){ super("Live TV", PILL_ON, true, null, null); }
+        PillToggle(int index){ super("Pill "+(index+1), pillKey(index,"on"), index==0, null, null); this.index=index; }
         @Override void act(int k){ super.act(k); syncSubs(); }
+    }
+    class MenuFlag extends Item {
+        final String key;
+        MenuFlag(String label,String key){ super(label); this.key=key; }
+        @Override void act(int k){ a.settings.toggle(key); invalidate(); }
+        @Override void value(Canvas c,float w,float h,boolean fo){ drawSwitch(c,w,h,a.prefs().getBoolean(key,SettingsController.PREF_HERO.equals(key)),fo); }
     }
     /** Boolean setting: a switch, or two named values (off/on) when given. */
     class Flag extends Item {
@@ -239,16 +259,16 @@ class LauncherSettings {
         @Override void act(int k){ if (ok(k)) open(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ drawRight(c, w, h, fo, fit(text(), w)+NEXT); }
     }
-    class Name extends Link {
-        Name(){ super("Name"); }
-        @Override String text(){ return pillName(); }
+    class Name extends Link { final int index;
+        Name(int index){ super("Name");this.index=index; }
+        @Override String text(){ return pillName(index); }
         @Override void open(){ rename(this); }
     }
-    class App extends Link {
+    class App extends Link { final int index;
         static final float ICON_GAP=5f;
-        App(){ super("App"); }
-        @Override String text(){ return srcLabel(pillSrc()); }
-        @Override protected void onDraw(Canvas c){ super.onDraw(c); android.graphics.drawable.Drawable d=srcIcon(pillSrc()); if(d!=null){ String s=fit(text(), getWidth())+NEXT; int z=a.p(22), gap=a.p(ICON_GAP); float right=getWidth()-a.p(SettingsController.Row.PAD)-pt.measureText(s); int x=Math.round(right-gap-z), y=(getHeight()-z)/2; fitDrawable(d,x,y,z,z); d.draw(c); } }
+        App(int index){ super("App");this.index=index; }
+        @Override String text(){ return srcLabel(pillSrc(index)); }
+        @Override protected void onDraw(Canvas c){ super.onDraw(c); android.graphics.drawable.Drawable d=srcIcon(pillSrc(index)); if(d!=null){ String s=fit(text(), getWidth())+NEXT; int z=a.p(22), gap=a.p(ICON_GAP); float right=getWidth()-a.p(SettingsController.Row.PAD)-pt.measureText(s); int x=Math.round(right-gap-z), y=(getHeight()-z)/2; fitDrawable(d,x,y,z,z); d.draw(c); } }
         void fitDrawable(android.graphics.drawable.Drawable d,int x,int y,int w,int h){ int iw=d.getIntrinsicWidth(), ih=d.getIntrinsicHeight(); if(iw<=0||ih<=0){d.setBounds(x,y,x+w,y+h);return;} float scale=Math.min(w/(float)iw,h/(float)ih); int dw=Math.round(iw*scale), dh=Math.round(ih*scale); int l=x+(w-dw)/2,t=y+(h-dh)/2; d.setBounds(l,t,l+dw,t+dh); }
         @Override void open(){ pick(this); }
     }
@@ -256,7 +276,7 @@ class LauncherSettings {
     class Choice extends Item {
         final String src; boolean current;
         Choice(String src, String label){ super(label); this.src=src; leading=srcIcon(src); }
-        @Override void act(int k){ if (!ok(k)) return; a.prefs().edit().putString(PILL_SRC, src).apply(); effectivePillSrc=src; applyLive(); closeSub(); }
+        @Override void act(int k){ if (!ok(k)) return; int index=((App)subFrom).index; a.prefs().edit().putString(pillKey(index,"src"), src).apply(); effectivePillSrc[index]=src; applyLive(); closeSub(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ if (current) drawRight(c, w, h, fo, CHECK); }
     }
 }

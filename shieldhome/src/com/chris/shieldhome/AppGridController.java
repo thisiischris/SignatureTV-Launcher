@@ -123,8 +123,6 @@ class AppGridController {
         if (saved == null){
             final List<String> pref = Arrays.asList(this.a.PLAY_PKGS);
             Collections.sort(all,(x,y)->{
-                if (x[0].equals("com.android.tv.settings")) return 1;
-                if (y[0].equals("com.android.tv.settings")) return -1;
                 long ua=use(x[0]), ub=use(y[0]); if (ua<300000L) ua=0; if (ub<300000L) ub=0;
                 int c=Long.compare(ub,ua); if (c!=0) return c;
                 int ia=pref.indexOf(x[0]), ib=pref.indexOf(y[0]); if(ia<0)ia=99; if(ib<0)ib=99;
@@ -168,6 +166,7 @@ class AppGridController {
     }
     View homeTile(final String[] app, final int i){
         final GlowFrame g = (GlowFrame)this.a.appTile(app[0], app[1], app[2]);
+        g.appTile=true;
         g.setOnLongClickListener(v->{ if (!this.a.editMode) appMenu(g, app, tileIx(g)); return true; });
         g.setOnKeyListener((v,k,e)->{
             int ix=tileIx(v);
