@@ -119,7 +119,7 @@ class HomeLayout {
         a.heroBtn.setOnFocusChangeListener((x,f)-> a.hero.showHeroAction(f));
         a.root.addView(hero, 0, a.lp(-1, a.p(400), Gravity.TOP, 0,0,0,0));
 
-        a.tabBar = new SegBar(a); a.tabPlay=a.tabBar.play; a.tabLive=a.tabBar.live;
+        a.tabBar = new SegBar(a); a.tabPlay=a.tabBar.play; a.tabLive=a.tabBar.pills[0];
         place(a.tabBar, 35, 298, -2, 31);
 
         // Cards row: 5-tile viewport; clip off so scale+glow can draw; 6th hidden by alpha

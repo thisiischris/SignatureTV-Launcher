@@ -166,9 +166,11 @@ class SettingsController {
             pt.setColor(Color.WHITE); c.drawCircle(kx, sy+sh/2, kr, pt);
         }
         void drawRight(Canvas c, float w, float h, boolean fo, String s){ pt.setColor(fo?FG_FOCUS:VALUE); c.drawText(s, w-a.p(PAD)-pt.measureText(s), baseline(h), pt); }
-        /** Choice value, ellipsized to VALUE_MAX of the row; focused rows add ‹ › to hint Left/Right. */
+        /** Value text ellipsized to VALUE_MAX of the row. */
+        String fit(String s, float w){ return android.text.TextUtils.ellipsize(s, pt, w*VALUE_MAX, android.text.TextUtils.TruncateAt.END).toString(); }
+        /** Choice value; focused rows add ‹ › to hint Left/Right. */
         void drawChoice(Canvas c, float w, float h, boolean fo, String s){
-            String v=android.text.TextUtils.ellipsize(s, pt, w*VALUE_MAX, android.text.TextUtils.TruncateAt.END).toString();
+            String v=fit(s, w);
             drawRight(c, w, h, fo, fo?PREV+v+NEXT:v);
         }
     }

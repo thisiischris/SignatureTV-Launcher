@@ -8,16 +8,16 @@ import android.widget.*;
 
 class SegBar extends LinearLayout {
         static final String PLAY="Play Next", LIVE="Live TV";
-        /** Segment width = widest shown label + SEG_PAD. v104: SLOTS optional extra pills after Live TV (Launcher settings); tag = tab (Integer) or app package (String). */
-        static final float SEG_PAD=36f; static final int SLOTS=2;
-        final MainActivity activity; TextView play, live; final TextView[] slots=new TextView[SLOTS]; View sel; float hx, hw, hs=1f; android.animation.ValueAnimator ha, pa;
+        /** Segment width = widest shown label + SEG_PAD. v106: PILLS renamable pills after Play Next (Launcher settings); tag = LIVE_TAB (built-in Live TV content) or app package (String). */
+        static final float SEG_PAD=36f; static final int PLAY_TAB=0, LIVE_TAB=1, PILLS=LauncherSettings.PILL_DEFAULT.length;
+        final MainActivity activity; TextView play; final TextView[] pills=new TextView[PILLS]; View sel; float hx, hw, hs=1f; android.animation.ValueAnimator ha, pa;
         final Paint trackPaint=new Paint(Paint.ANTI_ALIAS_FLAG), highlightPaint=new Paint(Paint.ANTI_ALIAS_FLAG), shadowPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
         SegBar(MainActivity activity){
             super(activity); this.activity=activity;
             setOrientation(HORIZONTAL); setGravity(Gravity.CENTER_VERTICAL);
             setPadding(0,0,0,0); setWillNotDraw(false); setClipChildren(false); setClipToPadding(false);
-            play=seg(PLAY, 0); live=seg(LIVE, 1);
-            for (int i=0;i<SLOTS;i++){ slots[i]=seg("", null); show(slots[i], false); slots[i].setOnClickListener(v->{ if (v.getTag() instanceof String) activity.launchPkg((String)v.getTag()); }); }
+            play=seg(PLAY, PLAY_TAB);
+            for (int i=0;i<PILLS;i++){ pills[i]=seg(LauncherSettings.PILL_DEFAULT[i], LIVE_TAB); show(pills[i], i==0); pills[i].setOnClickListener(v->{ if (v.getTag() instanceof String) activity.launchPkg((String)v.getTag()); }); }
             size();
         }
         TextView seg(String s, Object tag){
@@ -44,12 +44,11 @@ class SegBar extends LinearLayout {
             if (ch){ activity.tab=t; activity.refreshCards(); activity.resetCardRow(); }
             slide(hw>0); color();
         }
-        /** Segment for the current tab: its built-in one, else an extra pill showing it, else whichever built-in is shown. */
+        /** Segment for the current tab: Play Next, else the first shown pill showing Live TV, else Play Next if shown, else Pill 1. */
         View tabSeg(){
-            View b=activity.tab==0?play:live;
-            if (b.getVisibility()==VISIBLE) return b;
-            for (TextView s: slots) if (s.getVisibility()==VISIBLE && tabOf(s)==activity.tab) return s;
-            return play.getVisibility()==VISIBLE?play:live;
+            if (activity.tab==PLAY_TAB && play.getVisibility()==VISIBLE) return play;
+            for (TextView s: pills) if (s.getVisibility()==VISIBLE && tabOf(s)==LIVE_TAB) return s;
+            return play.getVisibility()==VISIBLE?play:pills[0];
         }
         /** Highlighted segment: the last focused one while it still stands for the current tab (an app pill only while focused), else tabSeg(). */
         View hi(){ return sel!=null && sel.getVisibility()==VISIBLE && (tabOf(sel)<0 ? sel.hasFocus() : tabOf(sel)==activity.tab) ? sel : tabSeg(); }
@@ -68,24 +67,23 @@ class SegBar extends LinearLayout {
             pa.start();
         }
         static void show(View v, boolean on){ v.setVisibility(on?VISIBLE:GONE); v.setFocusable(on); }
-        /** Play Next when it has content; Live TV unless turned off in Launcher settings (kept while Play Next is empty so the bar never goes blank);
-         *  extra pills as configured (a Play Next pill hides with Play Next). The tab falls back to a shown one, and focus on a hidden segment moves to it. */
+        /** Play Next when it has content; the pills as set in Launcher settings (Pill 1 always shown, so the bar never goes blank).
+         *  The tab falls back to a shown one (Live TV content when only app pills are left), and focus on a hidden segment moves to it. */
         void apply(boolean pn){
             boolean had=hasFocus();
-            show(play, pn); show(live, activity.launcher.liveOn() || !pn);
-            for (int i=0;i<SLOTS;i++){
-                String[] c=activity.launcher.slot(i);
-                Object tag=c==null?null:LauncherSettings.SRC_PLAY.equals(c[0])?(Object)0:LauncherSettings.SRC_LIVE.equals(c[0])?(Object)1:c[0];
-                slots[i].setTag(tag); slots[i].setText(c==null?"":c[1]);
-                show(slots[i], c!=null && (pn || tabOf(slots[i])!=0));
+            show(play, pn);
+            for (int i=0;i<PILLS;i++){
+                String src=activity.launcher.pillSrc(i);
+                pills[i].setTag(LauncherSettings.SRC_LIVE.equals(src)?(Object)LIVE_TAB:src); pills[i].setText(activity.launcher.pillName(i));
+                show(pills[i], activity.launcher.pillOn(i));
             }
-            activity.tab=tabOf(tabSeg());
+            int t=tabOf(tabSeg()); activity.tab=t<0?LIVE_TAB:t;
             if (had && !hasFocus()) tabSeg().requestFocus();
             size(); slide(false); color();
         }
         void size(){
             int sw=0;
-            for (int i=0;i<getChildCount();i++){ TextView t=(TextView)getChildAt(i); if (t==play || t==live || t.getVisibility()==VISIBLE) sw=Math.max(sw, Math.round(t.getPaint().measureText(t.getText().toString()))); }
+            for (int i=0;i<getChildCount();i++){ TextView t=(TextView)getChildAt(i); if (t==play || t.getVisibility()==VISIBLE) sw=Math.max(sw, Math.round(t.getPaint().measureText(t.getText().toString()))); }
             sw+=activity.p(SEG_PAD);
             for (int i=0;i<getChildCount();i++) getChildAt(i).getLayoutParams().width=sw;
             requestLayout();

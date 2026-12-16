@@ -3,6 +3,7 @@ package com.chris.shieldhome;
 import android.content.Intent;
 import android.graphics.Color;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 
 class SearchDimController {
@@ -50,19 +51,20 @@ class SearchDimController {
         if (a.speakV!=null && (a.speakV.isFocused()||a.typeV.isFocused())) return;
         a.collapseSearch();
     }
-    void showKb(){
+    /** On-screen keyboard for a text field (the search field, or v106 the Launcher settings rename field). */
+    void showKb(EditText f){
         android.view.inputmethod.InputMethodManager imm=(android.view.inputmethod.InputMethodManager)a.getSystemService(a.INPUT_METHOD_SERVICE);
-        if (imm==null || a.searchField==null) return;
-        a.searchField.post(()->{
-            a.searchField.requestFocus();
-            if (!imm.showSoftInput(a.searchField, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT))
-                imm.showSoftInput(a.searchField, android.view.inputmethod.InputMethodManager.SHOW_FORCED);
+        if (imm==null || f==null) return;
+        f.post(()->{
+            f.requestFocus();
+            if (!imm.showSoftInput(f, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT))
+                imm.showSoftInput(f, android.view.inputmethod.InputMethodManager.SHOW_FORCED);
         });
     }
-    void hideKb(){
+    void hideKb(EditText f){
         android.view.inputmethod.InputMethodManager imm=(android.view.inputmethod.InputMethodManager)a.getSystemService(a.INPUT_METHOD_SERVICE);
-        if (imm==null || a.searchField==null) return;
-        imm.hideSoftInputFromWindow(a.searchField.getWindowToken(), 0);
+        if (imm==null || f==null) return;
+        imm.hideSoftInputFromWindow(f.getWindowToken(), 0);
     }
     void launchSearch(String q){
         Intent[] tries = {

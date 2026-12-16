@@ -135,8 +135,8 @@ public class MainActivity extends Activity {
     boolean searchOpen, searchTyping;
     void expandSearch(){ searchDim.expandSearch(); }
     void maybeCollapseSearch(){ searchDim.maybeCollapseSearch(); }
-    void showKb(){ searchDim.showKb(); }
-    void hideKb(){ searchDim.hideKb(); }
+    void showKb(){ searchDim.showKb(searchField); }
+    void hideKb(){ searchDim.hideKb(searchField); }
     void launchSearch(String q){ searchDim.launchSearch(q); }
     void openSearchField(){ searchDim.openSearchField(); }
     void closeSearchField(){ searchDim.closeSearchField(); }
@@ -270,7 +270,8 @@ public class MainActivity extends Activity {
     /** v105: Launcher Settings tile, styled like the system Settings tile; opens the settings page. Tagged TILE_KEY (not a package). */
     View launcherTile(){
         FrameLayout f = new FrameLayout(this); tileBg(f);
-        iconLabel(f, new LauncherSettings.GearIcon(TILE_FG), LauncherSettings.TILE_LABEL);
+        Drawable icon = getDrawable(R.drawable.ic_launcher_settings); icon.setTint(TILE_FG);
+        iconLabel(f, icon, LauncherSettings.TILE_LABEL);
         View gv = focusable(f, TILE_R, APP_FOCUS, launcher::show);
         gv.setTag(LauncherSettings.TILE_KEY); return gv;
     }
