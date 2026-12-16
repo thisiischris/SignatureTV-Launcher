@@ -21,6 +21,11 @@ import java.util.*;
 class AppGridController {
     /** Long-press quick menu: container corner radius and row height (focused row highlight is a full pill, radius MENU_ROW_H/2). */
     static final float MENU_R=18, MENU_ROW_H=36;
+    /** Quick menu: row width, panel padding (units) and colours (panel, hairline edge, focused pill and its text, destructive and disabled rows). */
+    static final float MENU_W=200, MENU_PAD=8;
+    static final int MENU_FILL=Color.argb(235,28,28,32), MENU_EDGE=Color.argb(51,255,255,255), MENU_FOCUS=Color.argb(240,255,255,255), MENU_FOCUS_FG=Color.rgb(22,22,30), MENU_DANGER=Color.rgb(224,112,112), MENU_OFF=Color.argb(80,255,255,255);
+    /** Scrim behind the edit-mode grid and an open folder. */
+    static final int DIM=Color.argb(150,4,4,10);
     final MainActivity a;
     AppGridController(MainActivity a) { this.a = a; }
 
@@ -116,30 +121,18 @@ class AppGridController {
             else a.glideOn=false;
         }
     };
-    /** Installed apps in saved (or usage) order. */
-    List<String[]> homeApps(){
-        List<String[]> all = new ArrayList<>(this.a.apps());
-        String saved = this.a.prefs().getString("order", null);
-        if (saved == null){
-            final List<String> pref = Arrays.asList(this.a.PLAY_PKGS);
-            Collections.sort(all,(x,y)->{
-                long ua=use(x[0]), ub=use(y[0]); if (ua<300000L) ua=0; if (ub<300000L) ub=0;
-                int c=Long.compare(ub,ua); if (c!=0) return c;
-                int ia=pref.indexOf(x[0]), ib=pref.indexOf(y[0]); if(ia<0)ia=99; if(ib<0)ib=99;
-                return ia!=ib?ia-ib:x[2].compareToIgnoreCase(y[2]);
-            });
-            return all;
-        }
-        List<String[]> out=new ArrayList<>(); Set<String> seen=new HashSet<>();
-        for (String key: saved.split(",")){
-            if (key.isEmpty() || key.equals("_")) continue;
-            for (String[] app: all) if ((app[0]+"/"+app[1]).equals(key) && seen.add(key)) out.add(app);
-        }
-        for (String[] app: all) if (seen.add(app[0]+"/"+app[1])) out.add(app);
-        return out;
+    /** Apps never placed by hand (no saved order yet): most used first, then the preferred streaming apps, then by name. */
+    void usageSort(List<String[]> all){
+        final List<String> pref = Arrays.asList(this.a.PLAY_PKGS);
+        Collections.sort(all,(x,y)->{
+            long ua=use(x[0]), ub=use(y[0]); if (ua<300000L) ua=0; if (ub<300000L) ub=0;
+            int c=Long.compare(ub,ua); if (c!=0) return c;
+            int ia=pref.indexOf(x[0]), ib=pref.indexOf(y[0]); if(ia<0)ia=99; if(ib<0)ib=99;
+            return ia!=ib?ia-ib:x[2].compareToIgnoreCase(y[2]);
+        });
     }
-    void saveHome(List<String[]> l){ StringBuilder sb=new StringBuilder(); for (String[] app:l){ if (app==null) continue; if (sb.length()>0) sb.append(','); sb.append(app[0]).append('/').append(app[1]); } this.a.prefs().edit().putString("order", sb.toString()).commit(); }
-    GridLayout.LayoutParams gridLp(int i){ GridLayout.LayoutParams gl = new GridLayout.LayoutParams(); gl.width=this.a.p(this.a.APP_W); gl.height=this.a.p(this.a.APP_H); gl.rightMargin = (i%6==5)?0:this.a.p(this.a.APP_HG); gl.bottomMargin = this.a.p(this.a.APP_ROW_GAP); return gl; }
+    GridLayout.LayoutParams gridLp(int i){ return gridLp(i, 6); }
+    GridLayout.LayoutParams gridLp(int i, int cols){ GridLayout.LayoutParams gl = new GridLayout.LayoutParams(); gl.width=this.a.p(this.a.APP_W); gl.height=this.a.p(this.a.APP_H); gl.rightMargin = (i%cols==cols-1)?0:this.a.p(this.a.APP_HG); gl.bottomMargin = this.a.p(this.a.APP_ROW_GAP); return gl; }
     /** v82: drawer-open top of row 0 (was 17); 40 balances top vs the space under the last visible row (row 4 ends at ~532.5 of 576). */
     static final float DRAWER_TOP_Y=40f;
     int rowH(){ return this.a.p(this.a.APP_H+this.a.APP_ROW_GAP); }
@@ -147,10 +140,9 @@ class AppGridController {
     void buildHomeGrid(int focusIdx){
         if (this.a.editMode) return;
         if (this.a.homeGrid==null) return;
-        List<String[]> all = homeApps();
+        List<String[]> all = this.a.folders.entries();
         this.a.fullOrder = all;
-        String sig=(this.a.editMode?"E":"N")+"|"+this.a.dragIdx+"|"+(this.a.drawerOpen?"D":"H")+"|";
-        for (String[] app: all) sig += app[0]+"/"+app[1]+",";
+        String sig=homeSig(all);
         if (focusIdx<0 && sig.equals(this.a.homeBindSig) && this.a.homeGrid.getChildCount()==all.size()) return;
         this.a.homeBindSig=sig;
         this.a.homeGrid.removeAllViews();
@@ -163,11 +155,16 @@ class AppGridController {
             this.a.homeGrid.getChildAt(f).requestFocus();
             this.a.h.post(()->{ if (f<this.a.homeGrid.getChildCount()) this.a.homeGrid.getChildAt(f).requestFocus(); });
         }
+        this.a.folders.refresh();
     }
-    View homeTile(final String[] app, final int i){
-        final GlowFrame g = (GlowFrame)this.a.appTile(app[0], app[1], app[2]);
+    /** Rebuild signature: mode, drag, drawer and the grid model (order, folder names and contents, pins). */
+    String homeSig(List<String[]> l){ return (this.a.editMode?"E":"N")+"|"+this.a.dragIdx+"|"+(this.a.drawerOpen?"D":"H")+"|"+this.a.folders.sig(l); }
+    /** Grid tile for an app or a folder (FolderController entry); both drag, hold for a menu and take the icon highlight. */
+    View homeTile(final String[] item, final int i){
+        final GlowFrame g = (GlowFrame)(FolderController.isFolder(item) ? this.a.folders.tile(item) : this.a.appTile(item[0], item[1], item[2]));
         g.appTile=true;
-        g.setOnLongClickListener(v->{ if (!this.a.editMode) appMenu(g, app, tileIx(g)); return true; });
+        final Runnable menu=()->tileMenu(g, item, tileIx(g));
+        g.setOnLongClickListener(v->{ menu.run(); return true; });
         g.setOnKeyListener((v,k,e)->{
             int ix=tileIx(v);
             boolean dpad = k==KeyEvent.KEYCODE_DPAD_LEFT||k==KeyEvent.KEYCODE_DPAD_RIGHT||k==KeyEvent.KEYCODE_DPAD_UP||k==KeyEvent.KEYCODE_DPAD_DOWN;
@@ -183,23 +180,27 @@ class AppGridController {
                 return true;
             }
             if (this.a.editMode) return false;
-            if (ok){
-                if (e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0 && !e.isLongPress()){ pressHold(g); return false; }
-                if (e.getAction()==KeyEvent.ACTION_DOWN && (e.isLongPress() || e.getRepeatCount()>=3)){ appMenu(g, app, ix); return true; }
-                if (e.getAction()==KeyEvent.ACTION_UP){
-                    if (this.a.appMenu!=null) return true;
-                    if (this.a.pressHeld) pressUp(g);
-                    return false;
-                }
-            }
-            return false;
+            return holdKey(g, k, e, menu);
         });
         return g;
     }
-    void markHomeSig(){
-        String sig=(this.a.editMode?"E":"N")+"|"+this.a.dragIdx+"|"+(this.a.drawerOpen?"D":"H")+"|";
-        if (this.a.fullOrder!=null) for (String[] app: this.a.fullOrder) sig += app[0]+"/"+app[1]+",";
-        this.a.homeBindSig=sig;
+    /** Centre on a tile: press-in on the first down, the menu on a hold, settle on release (the click then launches/opens). */
+    boolean holdKey(GlowFrame g, int k, KeyEvent e, Runnable menu){
+        if (k!=KeyEvent.KEYCODE_DPAD_CENTER && k!=KeyEvent.KEYCODE_ENTER && k!=KeyEvent.KEYCODE_NUMPAD_ENTER) return false;
+        if (e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0 && !e.isLongPress()){ pressHold(g); return false; }
+        if (e.getAction()==KeyEvent.ACTION_DOWN && (e.isLongPress() || e.getRepeatCount()>=3)){ menu.run(); return true; }
+        if (e.getAction()==KeyEvent.ACTION_UP){
+            if (this.a.appMenu!=null) return true;
+            if (this.a.pressHeld) pressUp(g);
+        }
+        return false;
+    }
+    void markHomeSig(){ this.a.homeBindSig=homeSig(this.a.fullOrder); }
+    /** After a menu change to the grid model: rebuild and land on the tile tagged tag (package, or folder:<id>). */
+    void refocus(String tag){
+        if (this.a.focus!=null) this.a.focus.savedKey=tag;
+        buildHomeGrid();
+        if (this.a.focus!=null) this.a.focus.restoreNow();
     }
     int tileIx(View v){
         if (this.a.tiles!=null) for (int i=0;i<this.a.tiles.length;i++) if (this.a.tiles[i]==v) return i;
@@ -273,6 +274,8 @@ class AppGridController {
     }
     void moveDrag(int from, int to){
         if (this.a.tiles==null || from==to || to<0 || to>=this.a.tiles.length) return;
+        FolderController fc=this.a.folders; // pins stay a block at the front: a drag reorders within the pins or within the rest, never across
+        if (fc.pinned(FolderController.key(this.a.fullOrder.get(from)))!=fc.pinned(FolderController.key(this.a.fullOrder.get(to)))) return;
         Collections.swap(this.a.fullOrder, from, to);
         View tmp=this.a.tiles[from]; this.a.tiles[from]=this.a.tiles[to]; this.a.tiles[to]=tmp;
         this.a.dragIdx=to; this.a.dragV=tmp;
@@ -282,7 +285,7 @@ class AppGridController {
     }
     void drop(int i){
         View keep=this.a.tiles!=null && i>=0 && i<this.a.tiles.length? this.a.tiles[i] : (this.a.homeGrid!=null && i>=0 && i<this.a.homeGrid.getChildCount()? this.a.homeGrid.getChildAt(i):null);
-        this.a.dragV=null; this.a.dragIdx=-1; this.a.editMode=false; saveHome(this.a.fullOrder); markHomeSig();
+        this.a.dragV=null; this.a.dragIdx=-1; this.a.editMode=false; this.a.folders.saveOrder(this.a.fullOrder); markHomeSig();
         commitTiles(); setEditDim(false);
         if (this.a.drawerOpen){ if (this.a.gear!=null) this.a.gear.setFocusable(false); if (this.a.searchV!=null) this.a.searchV.setFocusable(false); if (this.a.speakV!=null){ this.a.speakV.setFocusable(false); this.a.typeV.setFocusable(false); } }
         resetAllLifts(true, keep);
@@ -294,7 +297,7 @@ class AppGridController {
     void exitEdit(){ drop(Math.max(0, this.a.dragIdx)); }
     void ensureDim(){
         if (this.a.dimV!=null || this.a.root==null) return;
-        this.a.dimV=new View(this.a); this.a.dimV.setBackgroundColor(Color.argb(150,4,4,10)); this.a.dimV.setAlpha(0f);
+        this.a.dimV=new View(this.a); this.a.dimV.setBackgroundColor(DIM); this.a.dimV.setAlpha(0f);
         this.a.dimV.setVisibility(View.INVISIBLE); this.a.dimV.setClickable(false); this.a.dimV.setFocusable(false);
         this.a.dimV.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         int at=this.a.homeGrid==null?-1:this.a.root.indexOfChild(this.a.homeGrid);
@@ -321,7 +324,6 @@ class AppGridController {
         try { int f=this.a.pm.getApplicationInfo(pkg,0).flags; return (f&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0; }
         catch (Exception e){ return true; }
     }
-    static final int[] MENU_ICONS={R.drawable.ic_menu_edit,R.drawable.ic_menu_stop,R.drawable.ic_menu_info,R.drawable.ic_menu_delete};
     void pressHold(View v){
         this.a.pressHeld=true;
         v.animate().cancel();
@@ -356,47 +358,99 @@ class AppGridController {
             va.start();
         }
     }
-    void appMenu(View anchor, String[] app, int idx){
+    /** One quick-menu row: icon, label, red when destructive, greyed and unfocusable when off, and what Centre does. */
+    static final class MenuRow {
+        final int icon; final String label; final boolean danger, off; final Runnable act;
+        MenuRow(int icon, String label, boolean danger, boolean off, Runnable act){ this.icon=icon; this.label=label; this.danger=danger; this.off=off; this.act=act; }
+        MenuRow(int icon, String label, Runnable act){ this(icon, label, false, false, act); }
+    }
+    /** Long-press menu of a grid tile (app or folder) or of an app inside the open folder (idx -1). */
+    void tileMenu(View anchor, String[] item, int idx){
         if (this.a.editMode || this.a.appMenu!=null) return;
-        if (this.a.focus!=null) this.a.focus.remember();
-        this.a.menuOwner=anchor;
-        pressPop(anchor);
+        menu(anchor, FolderController.isFolder(item) ? folderRows(anchor, item, idx) : appRows(anchor, item, idx));
+    }
+    List<MenuRow> appRows(View anchor, final String[] app, int idx){
+        List<MenuRow> rows=new ArrayList<>();
+        if (this.a.folders.openId!=null) rows.add(new MenuRow(R.drawable.ic_menu_folder, "Remove from Folder", ()->{ closeMenu(false); this.a.folders.removeApp(app); }));
+        else {
+            rows.add(new MenuRow(R.drawable.ic_menu_edit, "Edit Home Screen", ()->enterEdit(idx)));
+            rows.add(pinRow(app));
+            rows.add(new MenuRow(R.drawable.ic_menu_folder, "Move to Folder", ()->folderPicker(anchor, app)));
+        }
+        Runnable info=()->{ closeMenu(); try { this.a.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+app[0])).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e){} };
+        rows.add(new MenuRow(R.drawable.ic_menu_stop, "Force Stop", info));
+        rows.add(new MenuRow(R.drawable.ic_menu_info, "App Info", info));
+        rows.add(new MenuRow(R.drawable.ic_menu_delete, "Uninstall", true, systemApp(app[0]), ()->{ closeMenu(); try { this.a.startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:"+app[0])).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e){} }));
+        return rows;
+    }
+    List<MenuRow> folderRows(View anchor, String[] folder, int idx){
+        final String id=FolderController.id(folder);
+        List<MenuRow> rows=new ArrayList<>();
+        rows.add(new MenuRow(R.drawable.ic_menu_rename, "Rename", ()->this.a.folders.rename(anchor, id)));
+        rows.add(new MenuRow(R.drawable.ic_menu_folder, "Ungroup", ()->{ closeMenu(false); refocus(this.a.folders.ungroup(id)); }));
+        rows.add(pinRow(folder));
+        rows.add(new MenuRow(R.drawable.ic_menu_edit, "Edit Home Screen", ()->enterEdit(idx)));
+        return rows;
+    }
+    MenuRow pinRow(final String[] item){
+        final String key=FolderController.key(item);
+        return new MenuRow(R.drawable.ic_menu_pin, this.a.folders.pinned(key)?"Unpin":"Pin to Front", ()->{ closeMenu(false); this.a.folders.togglePin(key); refocus(item[0]); });
+    }
+    /** "Move to Folder" submenu, in place of the app menu: the shown folders, then New Folder. */
+    void folderPicker(View anchor, String[] app){
+        final String key=FolderController.key(app);
+        List<MenuRow> rows=new ArrayList<>();
+        for (final String id: this.a.folders.contents.keySet()) rows.add(new MenuRow(R.drawable.ic_menu_folder, this.a.folders.name(id), ()->{ closeMenu(false); this.a.folders.moveTo(id, key); refocus(FolderController.FOLDER+id); }));
+        rows.add(new MenuRow(R.drawable.ic_menu_add, "New Folder", ()->{ closeMenu(false); refocus(FolderController.FOLDER+this.a.folders.create(key)); }));
+        menu(anchor, rows);
+    }
+    /** Dark rounded quick-menu panel, shared by the menus, the folder rename field and the open folder. */
+    LinearLayout menuPanel(){
         LinearLayout p=new LinearLayout(this.a); p.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg=new GradientDrawable(); bg.setColor(Color.argb(235,28,28,32)); bg.setCornerRadius(this.a.p(MENU_R)); bg.setStroke(Math.max(1,this.a.p(1)), Color.argb(51,255,255,255));
-        p.setBackground(bg); p.setPadding(this.a.p(8),this.a.p(8),this.a.p(8),this.a.p(8)); p.setElevation(this.a.p(18));
-        String[] labs={"Edit Home Screen","Force Stop","App Info","Uninstall"};
-        boolean sys=systemApp(app[0]);
+        GradientDrawable bg=new GradientDrawable(); bg.setColor(MENU_FILL); bg.setCornerRadius(this.a.p(MENU_R)); bg.setStroke(Math.max(1,this.a.p(1)), MENU_EDGE);
+        int pd=this.a.p(MENU_PAD); p.setBackground(bg); p.setPadding(pd,pd,pd,pd); p.setElevation(this.a.p(18));
+        return p;
+    }
+    void menu(View anchor, List<MenuRow> items){
+        LinearLayout p=menuPanel();
         View first=null;
-        java.util.ArrayList<View> rows=new java.util.ArrayList<>();
-        for (int n=0;n<labs.length;n++){
-            final int id=n;
-            boolean off=id==3 && sys;
+        List<View> rows=new ArrayList<>();
+        for (final MenuRow m: items){
             LinearLayout row=new LinearLayout(this.a); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(this.a.p(10),0,this.a.p(10),0);
-            row.setFocusable(!off); row.setClickable(!off);
-            final ImageView li=new ImageView(this.a); li.setImageResource(MENU_ICONS[n]); li.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int idle=off?Color.argb(80,255,255,255):(id==3?Color.rgb(224,112,112):Color.WHITE);
+            row.setFocusable(!m.off); row.setClickable(!m.off);
+            final ImageView li=new ImageView(this.a); li.setImageResource(m.icon); li.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            final int idle=m.off?MENU_OFF:(m.danger?MENU_DANGER:Color.WHITE);
             li.setColorFilter(idle, PorterDuff.Mode.SRC_IN);
             row.addView(li, new LinearLayout.LayoutParams(this.a.p(18),this.a.p(18)));
-            final TextView t=this.a.text(labs[n], 12, idle, "sans-serif");
+            final TextView t=this.a.text(m.label, 12, idle, "sans-serif"); t.setSingleLine(); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(-2,-2); tp.leftMargin=this.a.p(10);
             row.addView(t, tp);
             row.setOnFocusChangeListener((v,f)->{
                 GradientDrawable pill=new GradientDrawable(); pill.setCornerRadius(this.a.p(MENU_ROW_H)/2f);
-                pill.setColor(f?Color.argb(240,255,255,255):Color.TRANSPARENT);
+                pill.setColor(f?MENU_FOCUS:Color.TRANSPARENT);
                 row.setBackground(pill);
-                int fg=off?Color.argb(80,255,255,255):(f?Color.rgb(22,22,30):(id==3?Color.rgb(224,112,112):Color.WHITE));
+                int fg=f?MENU_FOCUS_FG:idle;
                 t.setTextColor(fg); li.setColorFilter(fg, PorterDuff.Mode.SRC_IN);
             });
-            if (!off) row.setOnClickListener(v->menuAct(id, app, idx));
-            row.setOnKeyListener((v,k,e)->{ if (k==KeyEvent.KEYCODE_BACK && e.getAction()==KeyEvent.ACTION_DOWN){ closeMenu(); return true; } return false; });
-            p.addView(row, new LinearLayout.LayoutParams(this.a.p(200), this.a.p(MENU_ROW_H)));
-            if (!off){ row.setId(View.generateViewId()); rows.add(row); if (first==null) first=row; }
+            if (!m.off) row.setOnClickListener(v->m.act.run());
+            p.addView(row, new LinearLayout.LayoutParams(this.a.p(MENU_W), this.a.p(MENU_ROW_H)));
+            if (!m.off){ row.setId(View.generateViewId()); rows.add(row); if (first==null) first=row; }
         }
         for (int i=0;i<rows.size();i++){
             View r=rows.get(i);
             r.setNextFocusLeftId(r.getId()); r.setNextFocusRightId(r.getId());
             r.setNextFocusUpId(i==0?r.getId():rows.get(i-1).getId());
             r.setNextFocusDownId(i==rows.size()-1?r.getId():rows.get(i+1).getId());
+        }
+        showMenu(anchor, p, first);
+    }
+    /** Shows panel p beside anchor as the app menu and focuses first; an already open menu (submenu, rename) is replaced in place. */
+    void showMenu(View anchor, LinearLayout p, View first){
+        View old=this.a.appMenu;
+        if (old==null){
+            if (this.a.focus!=null) this.a.focus.remember();
+            this.a.menuOwner=anchor;
+            pressPop(anchor);
         }
         p.measure(0,0);
         int mw=p.getMeasuredWidth(), mh=p.getMeasuredHeight();
@@ -413,7 +467,8 @@ class AppGridController {
         p.setPivotY(Math.max(0, Math.min(mh, loc[1]+anchor.getHeight()/2f-y)));
         p.setAlpha(0f); p.setScaleX(0.3f); p.setScaleY(0.3f);
         this.a.appMenu=p; this.a.root.addView(p, lp);
-        lockBehind(true);
+        if (old!=null){ if (first!=null) first.requestFocus(); old.animate().cancel(); this.a.root.removeView(old); }
+        lockBehind();
         p.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(0.9f)).start();
         final View f0=first;
         this.a.h.post(()->{ if (this.a.appMenu!=null && f0!=null) f0.requestFocus(); });
@@ -436,6 +491,7 @@ class AppGridController {
     }
     boolean menuKey(KeyEvent e){
         int k=e.getKeyCode();
+        if (this.a.getCurrentFocus() instanceof android.widget.EditText) return this.a.superDispatchKey(e); // folder rename: keys go to the field (Back is taken before the keyboard)
         if (k==KeyEvent.KEYCODE_BACK){ if (e.getAction()==KeyEvent.ACTION_DOWN) closeMenu(); return true; }
         if (k==KeyEvent.KEYCODE_DPAD_LEFT||k==KeyEvent.KEYCODE_DPAD_RIGHT) return true;
         if (k==KeyEvent.KEYCODE_DPAD_UP||k==KeyEvent.KEYCODE_DPAD_DOWN){
@@ -454,11 +510,14 @@ class AppGridController {
         int n=ix+(down?1:-1);
         if (n>=0 && n<items.size()) items.get(n).requestFocus();
     }
-    void lockBehind(boolean on){
+    /** Confines focus to the topmost overlay (the app menu, else an open folder); with neither open, everything is focusable again. */
+    void lockBehind(){
         if (this.a.root==null) return;
+        View top=this.a.appMenu!=null?this.a.appMenu:this.a.folders.overlay;
+        boolean on=top!=null;
         for (int i=0;i<this.a.root.getChildCount();i++){
             View c=this.a.root.getChildAt(i);
-            if (c==this.a.appMenu) continue;
+            if (c==top){ ((ViewGroup)c).setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS); continue; }
             if (c instanceof ViewGroup){
                 ((ViewGroup)c).setDescendantFocusability(on?ViewGroup.FOCUS_BLOCK_DESCENDANTS:ViewGroup.FOCUS_AFTER_DESCENDANTS);
                 if (c==this.a.heroG){ c.setFocusable(false); if (this.a.heroBtn!=null) this.a.heroBtn.setFocusable(!on && this.a.settings.heroOn()); }
@@ -473,22 +532,18 @@ class AppGridController {
             }
         }
     }
-    void menuAct(int id, String[] app, int idx){
-        if (id==0){ enterEdit(idx); return; }
-        closeMenu();
-        if (id==1 || id==2){ try { this.a.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+app[0])).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e){} return; }
-        if (id==3 && !systemApp(app[0])){ try { this.a.startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:"+app[0])).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e){} }
-    }
     void closeMenu(){ closeMenu(true); }
     void closeMenu(boolean back){
         if (this.a.dimSlide) this.a.closeDimSlide();
         if (this.a.appMenu==null) return;
-        lockBehind(false);
         View owner=this.a.menuOwner; this.a.menuOwner=null;
         final View m=this.a.appMenu; this.a.appMenu=null;
+        lockBehind();
         m.animate().cancel();
         m.animate().alpha(0f).scaleX(0.3f).scaleY(0.3f).setDuration(140).setInterpolator(new android.view.animation.AccelerateInterpolator()).withEndAction(()->{ if (m.getParent()!=null) this.a.root.removeView(m); }).start();
         if (owner!=null) pressSettle(owner);
-        if (back && this.a.focus!=null) this.a.focus.restore();
+        if (!back) return;
+        if (this.a.folders.overlay!=null) this.a.folders.focusIn(owner);
+        else if (this.a.focus!=null) this.a.focus.restore();
     }
 }

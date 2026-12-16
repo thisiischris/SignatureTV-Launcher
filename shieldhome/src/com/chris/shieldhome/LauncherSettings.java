@@ -249,32 +249,34 @@ class LauncherSettings {
     }
     /** Rename field: the on-screen keyboard's Done/Enter saves (an empty name restores the default), Back cancels. */
     void rename(Name from){
-        field=new EditText(a){
+        field=nameField(PILL_DEFAULTS[from.index], pillName(from.index), SettingsController.ROW_H, this::closeSub, s->{ a.prefs().edit().putString(pillKey(from.index,"name"), s).apply(); applyLive(); closeSub(); });
+        openSub(from, PILL_DEFAULTS[from.index]+" Name").addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
+        a.searchDim.showKb(field);
+    }
+    /** White pill text field (Home Tab and folder names), rowH units tall: Done/Enter hands the trimmed text to save, Back cancels. */
+    EditText nameField(String hint, String text, float rowH, Runnable cancel, java.util.function.Consumer<String> save){
+        EditText f=new EditText(a){
             /** Back before the keyboard sees it, so one press cancels instead of only hiding the keyboard. */
             @Override public boolean onKeyPreIme(int k, KeyEvent e){
                 if (k!=KeyEvent.KEYCODE_BACK) return super.onKeyPreIme(k, e);
-                if (e.getAction()==KeyEvent.ACTION_UP && field==this) closeSub();
+                if (e.getAction()==KeyEvent.ACTION_UP && isAttachedToWindow()) cancel.run();
                 return true;
             }
         };
-        field.setSingleLine(true); field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        field.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(NAME_MAX)});
-        field.setHint(PILL_DEFAULTS[from.index]); field.setText(pillName(from.index)); field.setSelection(field.length());
-        field.setTextColor(SettingsController.Row.FG_FOCUS); field.setHintTextColor(SettingsController.Row.VALUE);
-        a.ts(field, SettingsController.Row.LABEL); field.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        field.setIncludeFontPadding(false); field.setGravity(Gravity.CENTER_VERTICAL); field.setMinHeight(0); field.setMinimumHeight(0);
-        int pad=a.p(SettingsController.Row.PAD); field.setPadding(pad, 0, pad, 0);
-        GradientDrawable bg=new GradientDrawable(); bg.setColor(Color.WHITE); bg.setCornerRadius(a.p(SettingsController.ROW_H)/2f); field.setBackground(bg);
-        field.setOnEditorActionListener((v, id, ev)->{
-            if (ev==null || ev.getAction()==KeyEvent.ACTION_DOWN){
-            a.prefs().edit().putString(pillKey(from.index,"name"), field.getText().toString().trim()).apply(); applyLive();
-                closeSub();
-            }
+        f.setSingleLine(true); f.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        f.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        f.setFilters(new InputFilter[]{new InputFilter.LengthFilter(NAME_MAX)});
+        f.setHint(hint); f.setText(text); f.setSelection(f.length());
+        f.setTextColor(SettingsController.Row.FG_FOCUS); f.setHintTextColor(SettingsController.Row.VALUE);
+        a.ts(f, SettingsController.Row.LABEL); f.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        f.setIncludeFontPadding(false); f.setGravity(Gravity.CENTER_VERTICAL); f.setMinHeight(0); f.setMinimumHeight(0);
+        int pad=a.p(SettingsController.Row.PAD); f.setPadding(pad, 0, pad, 0);
+        GradientDrawable bg=new GradientDrawable(); bg.setColor(Color.WHITE); bg.setCornerRadius(a.p(rowH)/2f); f.setBackground(bg);
+        f.setOnEditorActionListener((v, id, ev)->{
+            if (ev==null || ev.getAction()==KeyEvent.ACTION_DOWN) save.accept(f.getText().toString().trim());
             return true;
         });
-        openSub(from, PILL_DEFAULTS[from.index]+" Name").addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
-        a.searchDim.showKb(field);
+        return f;
     }
 
     void applyLive(){

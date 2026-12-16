@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
 
     FrameLayout.LayoutParams lp(int w,int h,int g,int l,int t,int r,int b){ FrameLayout.LayoutParams x=new FrameLayout.LayoutParams(w,h,g); x.setMargins(l,t,r,b); return x; }
     java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
-    ImageLoader images; FocusController focus; TvData tv; NetData net; CardsController cards; HeroController hero; SearchDimController searchDim; AppGridController grid; HomeLayout layout;
+    ImageLoader images; FocusController focus; TvData tv; NetData net; CardsController cards; HeroController hero; SearchDimController searchDim; AppGridController grid; FolderController folders; HomeLayout layout;
     java.util.concurrent.Future<?> dataFut; int dataGen, heroLoadGen;
     List<String[]> appsCache, fullOrder=new ArrayList<>();
     List<Object[]> featuredCache, wnPickCache;
@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
         hero = new HeroController(this);
         searchDim = new SearchDimController(this);
         grid = new AppGridController(this);
+        folders = new FolderController(this);
         settings = new SettingsController(this);
         launcher = new LauncherSettings(this);
         wallpaper = new WallpaperController(this);
@@ -78,6 +79,7 @@ public class MainActivity extends Activity {
         android.util.Log.i("ShieldHome","pkg "+i.getAction()+" "+pkg+" repl="+repl);
         final boolean removed = Intent.ACTION_PACKAGE_REMOVED.equals(i.getAction()) && !repl && pkg!=null;
         if (removed){
+            folders.forget(pkg);
             Runnable home = ()->{ appsCache=null; kickData(true); };
             if (!editMode && dragIdx<0) grid.fadeRemove(homeGrid, pkg, home); else home.run();
             return; }
@@ -103,7 +105,7 @@ public class MainActivity extends Activity {
         kickData(true);
         tick(); showWeather(); weatherTick(); applyDim();
     }
-    @Override protected void onPause(){ if (editMode) grid.exitEdit(); super.onPause(); focus.save(); h.removeCallbacks(this::tick); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
+    @Override protected void onPause(){ if (editMode) grid.exitEdit(); folders.close(); super.onPause(); focus.save(); h.removeCallbacks(this::tick); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
     @Override protected void onStop(){ super.onStop(); wallpaper.onStop(); }
     boolean heroShown(){ return heroG!=null && heroG.getVisibility()==View.VISIBLE; }
     @Override protected void onNewIntent(Intent i){ super.onNewIntent(i); focus.restoreNow(); }
@@ -263,13 +265,21 @@ public class MainActivity extends Activity {
     void iconLabel(FrameLayout f, Drawable icon, String label){
         ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.FIT_CENTER); iv.setImageDrawable(icon);
         f.addView(iv, lp(p(30), p(30), Gravity.CENTER_HORIZONTAL|Gravity.TOP, 0, p(9), 0, 0));
+        tileLabel(f, label);
+    }
+    /** Single-line label along the bottom of a tile (icon tiles and folder tiles). */
+    void tileLabel(FrameLayout f, String label){
         TextView t = text(label, 11, TILE_FG, "sans-serif"); t.setSingleLine(); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER);
         f.addView(t, lp(-1, -2, Gravity.BOTTOM, p(6), 0, p(6), p(8)));
     }
-    View appTile(final String pkg, String cls, String label){
+    /** TV banner of an app's launcher activity (or the app's), null when it has none. */
+    Drawable appBanner(ComponentName cn){ try { Drawable b = pm.getActivityBanner(cn); return b!=null ? b : pm.getApplicationBanner(cn.getPackageName()); } catch (Exception e) { return null; } }
+    Drawable appIcon(ComponentName cn){ try { return pm.getActivityIcon(cn); } catch (Exception e) { return null; } }
+    void launchApp(String pkg, String cls){ try { startActivity(new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(pkg, cls)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) {} }
+    View appTile(final String pkg, final String cls, String label){
         FrameLayout f = new FrameLayout(this); GradientDrawable bg = tileBg(f);
-        Drawable banner = null; ComponentName cn = new ComponentName(pkg, cls);
-        try { banner = pm.getActivityBanner(cn); if (banner==null) banner = pm.getApplicationBanner(pkg); } catch (Exception e) {}
+        ComponentName cn = new ComponentName(pkg, cls);
+        Drawable banner = appBanner(cn);
         if (banner != null){
             ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.CENTER_CROP); iv.setImageDrawable(banner);
             bg.setColor(brandColor(banner, true)); bg.setStroke(0, 0);
@@ -277,12 +287,11 @@ public class MainActivity extends Activity {
             View sheen = new View(this); sheen.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.argb(28,255,255,255), Color.TRANSPARENT, Color.argb(40,0,0,0)}));
             f.addView(sheen, new FrameLayout.LayoutParams(-1,-1));
         } else {
-            Drawable icon = null; try { icon = pm.getActivityIcon(cn);} catch(Exception e){}
+            Drawable icon = appIcon(cn);
             bg.setColor(brandColor(icon, false));
             iconLabel(f, icon, label);
         }
-        final Intent li = new Intent(Intent.ACTION_MAIN).setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        View gv = focusable(f, TILE_R, APP_FOCUS, ()->{ try{ startActivity(li);}catch(Exception e){} });
+        View gv = focusable(f, TILE_R, APP_FOCUS, ()->launchApp(pkg, cls));
         gv.setTag(pkg); return gv;
     }
     // Banner: use its edge colour so the banner blends into the tile. Icon: dominant (most saturated common) colour, darkened.
