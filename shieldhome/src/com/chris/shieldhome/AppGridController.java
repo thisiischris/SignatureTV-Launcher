@@ -30,15 +30,20 @@ class AppGridController {
     final MainActivity a;
     AppGridController(MainActivity a) { this.a = a; }
     int dropFolderIdx=-1;
+    int dropHoverDir; boolean swapPastFolder;
     void clearDropFolder(){
-        if (dropFolderIdx>=0 && this.a.tiles!=null && dropFolderIdx<this.a.tiles.length){ View v=this.a.tiles[dropFolderIdx]; v.animate().scaleX(1f).scaleY(1f).setDuration(120).start(); if (v instanceof GlowFrame){ GlowFrame g=(GlowFrame)v; g.glow=0f; g.syncHalo(); } }
+        if (dropFolderIdx>=0 && this.a.tiles!=null && dropFolderIdx<this.a.tiles.length){ View v=this.a.tiles[dropFolderIdx]; v.animate().scaleX(1f).scaleY(1f).alpha(this.a.editMode?0.5f:1f).setDuration(120).start(); if (v instanceof GlowFrame){ GlowFrame g=(GlowFrame)v; g.dropHover=false; g.glow=0f; g.syncHalo(); } }
+        if (dropFolderIdx>=0 && this.a.dragIdx>=0 && this.a.tiles!=null && this.a.dragIdx<this.a.tiles.length){ View d=this.a.dragV; this.a.tgtX[this.a.dragIdx]=slotX(this.a.dragIdx)-d.getLeft(); this.a.tgtY[this.a.dragIdx]=slotY(this.a.dragIdx)-d.getTop()-this.a.liftY; kickGlide(); }
         dropFolderIdx=-1;
+        dropHoverDir=0;
     }
-    void updateDropFolder(int from){
-        clearDropFolder();
-        if (this.a.tiles==null || from<0 || from>=this.a.fullOrder.size() || this.a.dragIdx<0 || this.a.dragIdx>=this.a.fullOrder.size() || FolderController.isFolder(this.a.fullOrder.get(this.a.dragIdx))) return;
-        if (FolderController.isFolder(this.a.fullOrder.get(from))) dropFolderIdx=from;
-        if (dropFolderIdx>=0){ View v=this.a.tiles[dropFolderIdx]; v.animate().scaleX(DROP_FOLDER_SCALE).scaleY(DROP_FOLDER_SCALE).setDuration(120).start(); if (v instanceof GlowFrame){ GlowFrame g=(GlowFrame)v; g.glow=1f; g.syncHalo(); } }
+    void hoverFolder(int app, int folder, int direction){
+        clearDropFolder(); dropFolderIdx=folder; dropHoverDir=direction;
+        View f=this.a.tiles[folder]; f.animate().cancel(); f.setAlpha(1f); f.animate().scaleX(DROP_FOLDER_SCALE).scaleY(DROP_FOLDER_SCALE).setDuration(120).start();
+        if (f instanceof GlowFrame){ GlowFrame g=(GlowFrame)f; g.dropHover=true; g.glow=1f; g.syncHalo(); }
+        View d=this.a.dragV; d.setTranslationZ(this.a.p(28));
+        this.a.tgtX[app]=slotX(folder)-d.getLeft(); this.a.tgtY[app]=slotY(folder)-d.getTop()-this.a.liftY;
+        kickGlide();
     }
 
     View[] slideViews(){ return new View[]{this.a.clk, this.a.gear, this.a.topSettings, this.a.searchV, this.a.searchSplit, this.a.searchField, this.a.dimBar, this.a.heroG, this.a.tabBar, this.a.cardWrap, this.a.homeGrid}; }
@@ -185,10 +190,10 @@ class AppGridController {
                 if (e.getAction()!=KeyEvent.ACTION_DOWN) return dpad||ok;
                 if (ok){ if (e.getRepeatCount()==0){ if (dropFolderIdx>=0) dropIntoFolder(ix); else drop(ix); } return true; }
                 if (k==KeyEvent.KEYCODE_BACK){ drop(ix); return true; }
-                clearDropFolder();
                 int to = k==KeyEvent.KEYCODE_DPAD_LEFT? ix-1 : k==KeyEvent.KEYCODE_DPAD_RIGHT? ix+1 : k==KeyEvent.KEYCODE_DPAD_UP? ix-6 : k==KeyEvent.KEYCODE_DPAD_DOWN? ix+6 : -99;
                 if (to==-99) return false;
-                if (to>=0 && to<this.a.fullOrder.size()) moveDrag(ix, to);
+                if (dropFolderIdx>=0){ int folder=dropFolderIdx, same=(k==dropHoverDir)?folder:-1; clearDropFolder(); if (same>=0){ swapPastFolder=true; moveDrag(ix,same); swapPastFolder=false; } else if (to>=0 && to<this.a.fullOrder.size()) moveDrag(ix,to); }
+                else if (to>=0 && to<this.a.fullOrder.size()) moveDrag(ix, to);
                 else if (k==KeyEvent.KEYCODE_DPAD_UP && ix<6 && this.a.drawerOpen) setDrawer(false);
                 return true;
             }
@@ -289,19 +294,20 @@ class AppGridController {
         if (this.a.tiles==null || from==to || to<0 || to>=this.a.tiles.length) return;
         FolderController fc=this.a.folders; // pins stay a block at the front: a drag reorders within the pins or within the rest, never across
         if (fc.pinned(FolderController.key(this.a.fullOrder.get(from)))!=fc.pinned(FolderController.key(this.a.fullOrder.get(to)))) return;
+        if (!swapPastFolder && !FolderController.isFolder(this.a.fullOrder.get(from)) && FolderController.isFolder(this.a.fullOrder.get(to))){ hoverFolder(from,to,to==from+1?KeyEvent.KEYCODE_DPAD_RIGHT:to==from-1?KeyEvent.KEYCODE_DPAD_LEFT:to==from+6?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP); return; }
         Collections.swap(this.a.fullOrder, from, to);
         View tmp=this.a.tiles[from]; this.a.tiles[from]=this.a.tiles[to]; this.a.tiles[to]=tmp;
         this.a.dragIdx=to; this.a.dragV=tmp;
         if (to>=6 && !this.a.drawerOpen) setDrawer(true);
         else if (to<6 && from>=6 && this.a.drawerOpen) setDrawer(false);
-        retarget(from); retarget(to); kickGlide(); updateDropFolder(from);
+        retarget(from); retarget(to); kickGlide();
     }
     void dropIntoFolder(int appIndex){
         int folderIndex=dropFolderIdx;
         if (this.a.tiles==null || appIndex<0 || appIndex>=this.a.fullOrder.size() || folderIndex<0 || folderIndex>=this.a.fullOrder.size()) return;
         String[] app=this.a.fullOrder.get(appIndex), folder=this.a.fullOrder.get(folderIndex);
         if (FolderController.isFolder(app) || !FolderController.isFolder(folder)) return;
-        String tag=folder[0];
+        String tag=folder[0]; clearDropFolder();
         this.a.fullOrder.remove(appIndex); View[] next=new View[this.a.tiles.length-1];
         for (int i=0,j=0;i<this.a.tiles.length;i++) if (i!=appIndex) next[j++]=this.a.tiles[i];
         this.a.tiles=next;

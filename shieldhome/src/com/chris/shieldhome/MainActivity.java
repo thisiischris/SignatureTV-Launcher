@@ -154,17 +154,18 @@ public class MainActivity extends Activity {
     /** Weather and time in one pill, separated by a middle dot; time alone until weather arrives or when weather is off in Launcher settings. */
     static final String STATUS_SEP="  \u00B7  ";
     void setStatus(){ setPill(statusPill, wxLabel.isEmpty() || !launcher.weatherOn()?timeLabel:wxLabel+STATUS_SEP+timeLabel); showHourly(); }
-    /** v118: hourly items ("1 PM \u2601\uFE0F 54\u00B0F") are separated by wide spaces, no dots, to stay quiet. */
-    static final String HOURLY_SEP="\u2003\u2003";
     /** v118: the hourly row under the status pill (NetData.WX_HOURLY), only entries still ahead; hidden when off, when weather is off or without data. */
+    /** v126: the vertical hourly list shows 4 hours. */
+    static final int HOURLY_SHOWN=4;
     void showHourly(){
         StringBuilder b=new StringBuilder();
         if (launcher.hourlyOn() && launcher.weatherOn()){
-            SimpleDateFormat hf=new SimpleDateFormat(launcher.clock24()?HOUR_24:HOUR_12, Locale.US); long now=System.currentTimeMillis();
+            SimpleDateFormat hf=new SimpleDateFormat(launcher.clock24()?HOUR_24:HOUR_12, Locale.US); long now=System.currentTimeMillis(); int count=0;
             for (String e: prefs().getString(NetData.WX_HOURLY,"").split(";")){
                 String[] f=e.split(":"); if (f.length<4) continue;
                 long t=Long.parseLong(f[0]); if (t<=now) continue;
-                if (b.length()>0) b.append(HOURLY_SEP);
+                if (count++>=HOURLY_SHOWN) break;
+                if (b.length()>0) b.append('\n');
                 b.append(hf.format(new Date(t))).append(' ').append(wxIcon(Integer.parseInt(f[2]), "1".equals(f[3]))).append(' ').append(launcher.temp(Integer.parseInt(f[1])));
             }
         }

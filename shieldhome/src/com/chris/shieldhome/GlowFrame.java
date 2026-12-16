@@ -11,7 +11,7 @@ class GlowFrame extends FrameLayout {
         static final int HALO_ALPHA=105, SAMPLE_W=32, SAMPLE_H=18; static final float HALO_DY=3f;
         static final float TILE_HIGHLIGHT_GAP=1.5f, TILE_HIGHLIGHT_STROKE=1.5f, TILE_HIGHLIGHT_FADE=12f;
         static final int TILE_HIGHLIGHT_ALPHA=255, TILE_HIGHLIGHT_PEAK_ALPHA=115, TILE_HIGHLIGHT_OUTLINE_ALPHA=230;
-        final MainActivity activity; FrameLayout inner; float radius; boolean appTile, inFolder; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG), tileHighlightPaint=new Paint(Paint.ANTI_ALIAS_FLAG), tileGlowPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm, tileGlowBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
+        final MainActivity activity; FrameLayout inner; float radius; boolean appTile, inFolder, dropHover; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG), tileHighlightPaint=new Paint(Paint.ANTI_ALIAS_FLAG), tileGlowPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm, tileGlowBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
         Bitmap sample; Canvas sampleC;
         GlowFrame(MainActivity activity, Context c, FrameLayout in, float r){ super(c); this.activity=activity; inner=in; radius=r; setClipChildren(false); setClipToPadding(false); setClipToOutline(false); setWillNotDraw(false); setLayerType(View.LAYER_TYPE_NONE, null); forceHasOverlappingRendering(false);
             shPad=activity.p(48);
@@ -41,7 +41,7 @@ class GlowFrame extends FrameLayout {
                 if (!appTile){ if (haloBm==null) haloBm=activity.haloBmp(getWidth(),getHeight(),radius); if (haloBm!=null){ hp.setColor(tint); hp.setAlpha((int)(HALO_ALPHA*g)); c.drawBitmap(haloBm,-shPad,-shPad+activity.p(HALO_DY),hp); } }
             }
             super.draw(c);
-            if (appTile && isFocused() && activity.prefs().getBoolean(LauncherSettings.PREF_ICON_HIGHLIGHT,false)) drawTileHighlight(c,Math.max(0f,Math.min(1f,glow*fade)));
+            if (appTile && (dropHover || isFocused() && activity.prefs().getBoolean(LauncherSettings.PREF_ICON_HIGHLIGHT,false))) drawTileHighlight(c,Math.max(0f,Math.min(1f,glow*fade)));
         }
         void drawTileHighlight(Canvas c,float amount){
             if (amount<=0f) return;
