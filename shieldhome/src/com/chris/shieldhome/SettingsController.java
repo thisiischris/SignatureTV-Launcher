@@ -150,12 +150,16 @@ class SettingsController {
         Row(MainActivity a, String label){ super(a); this.a=a; this.label=label; setFocusable(true); setClickable(true); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); }
         abstract void value(Canvas c, float w, float h, boolean fo);
         @Override protected void onFocusChanged(boolean f, int d, Rect r){ super.onFocusChanged(f,d,r); invalidate(); }
+        /** v107: sub-rows (a pill's Name/Shows) are drawn slightly dimmer. */
+        boolean sub;
         @Override protected void onDraw(Canvas c){
             float w=getWidth(), h=getHeight(); boolean fo=isFocused();
+            int alpha=c.saveLayerAlpha(0, 0, w, h, sub && !fo?Math.round(255*LauncherSettings.SUB_ALPHA):255);
             if (fo){ pt.setColor(Color.argb(240,255,255,255)); c.drawRoundRect(0,0,w,h,h/2,h/2,pt); }
             pt.setColor(fo?FG_FOCUS:Color.WHITE); pt.setTextSize(a.p(LABEL));
             c.drawText(label, a.p(PAD), baseline(h), pt);
             value(c, w, h, fo);
+            c.restoreToCount(alpha);
         }
         float baseline(float h){ Paint.FontMetrics fm=pt.getFontMetrics(); return h/2-(fm.ascent+fm.descent)/2; }
         void drawSwitch(Canvas c, float w, float h, boolean on, boolean fo){

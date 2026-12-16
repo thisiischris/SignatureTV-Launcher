@@ -220,7 +220,7 @@ class FocusController {
             else if (a.searchV != null && a.searchV.getVisibility() == View.VISIBLE) o.add(a.searchV);
             if (a.settings.icon != null) o.add(a.settings.icon); // menu sits at the end of the top-bar row (Right from Search)
         } else if (sec == 1) { if (a.heroShown() && a.heroBtn != null) o.add(a.heroBtn); else if (a.wallpaper.lockShown()) o.add(a.wallpaper.lock); }
-        else if (sec == 2) { for (int i = 0; i < a.tabBar.getChildCount(); i++) addVisibleFocusable(o, a.tabBar.getChildAt(i)); }
+        else if (sec == 2) { if (a.tabBar.getVisibility()==View.VISIBLE) for (int i = 0; i < a.tabBar.getChildCount(); i++) addVisibleFocusable(o, a.tabBar.getChildAt(i)); }
         else if (sec == 3) {
             for (int i = 0; i < a.cardRow.getChildCount(); i++) {
                 View c = a.cardRow.getChildAt(i);

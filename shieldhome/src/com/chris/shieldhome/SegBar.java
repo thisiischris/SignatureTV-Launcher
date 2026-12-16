@@ -17,7 +17,7 @@ class SegBar extends LinearLayout {
             setOrientation(HORIZONTAL); setGravity(Gravity.CENTER_VERTICAL);
             setPadding(0,0,0,0); setWillNotDraw(false); setClipChildren(false); setClipToPadding(false);
             play=seg(PLAY, PLAY_TAB);
-            for (int i=0;i<PILLS;i++){ pills[i]=seg(LauncherSettings.PILL_DEFAULT[i], LIVE_TAB); show(pills[i], i==0); pills[i].setOnClickListener(v->{ if (v.getTag() instanceof String) activity.launchPkg((String)v.getTag()); }); }
+            for (int i=0;i<PILLS;i++){ pills[i]=seg(LauncherSettings.PILL_DEFAULT[i], LIVE_TAB); show(pills[i], activity.launcher.pillOn(i)); pills[i].setOnClickListener(v->{ if (v.getTag() instanceof String) activity.launchPkg((String)v.getTag()); }); }
             size();
         }
         TextView seg(String s, Object tag){
@@ -77,8 +77,11 @@ class SegBar extends LinearLayout {
                 pills[i].setTag(LauncherSettings.SRC_LIVE.equals(src)?(Object)LIVE_TAB:src); pills[i].setText(activity.launcher.pillName(i));
                 show(pills[i], activity.launcher.pillOn(i));
             }
-            int t=tabOf(tabSeg()); activity.tab=t<0?LIVE_TAB:t;
-            if (had && !hasFocus()) tabSeg().requestFocus();
+            // v107: every pill can be off; with Play Next empty too the bar has nothing to show, so hide it (GONE) instead of an empty track.
+            boolean any=pn; for (TextView s: pills) any|=s.getVisibility()==VISIBLE;
+            setVisibility(any?VISIBLE:GONE);
+            int t=tabOf(tabSeg()); activity.tab=any&&t>=0?t:LIVE_TAB;
+            if (had && !hasFocus()){ if (any) tabSeg().requestFocus(); else activity.focus.focusHomeApp(); }
             size(); slide(false); color();
         }
         void size(){

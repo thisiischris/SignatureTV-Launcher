@@ -22,6 +22,7 @@ class LauncherSettings {
     /** Default pill names (an empty name falls back to these); their count sets SegBar.PILLS. */
     static final String[] PILL_DEFAULT={SegBar.LIVE, "Pill 2", "Pill 3"};
     static final int NAME_MAX=20;
+    static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
     static final float W=300f, TITLE=13f, TITLE_H=34f, EDGE=16f; // EDGE: min gap to the screen top/bottom; taller panels scroll
     static final long FADE_MS=200;
     /** Scrim over the launcher, and the panel fill (more opaque than the quick menu's so the rows stay readable over the home screen). */
@@ -52,8 +53,8 @@ class LauncherSettings {
 
     static String pillKey(int i, String part){ return PREF_PILL+(i+1)+part; }
     static String pillLabel(int i){ return "Pill "+(i+1); }
-    /** Pill 1 is always shown; the others are off by default. */
-    boolean pillOn(int i){ return i==0 || flag(pillKey(i, ON), false); }
+    /** v107: every pill has a toggle; Pill 1 defaults on (so the default screen is unchanged), Pills 2 and 3 off. */
+    boolean pillOn(int i){ return flag(pillKey(i, ON), i==0); }
     String pillName(int i){ String n=a.prefs().getString(pillKey(i, NAME), "").trim(); return n.isEmpty() ? PILL_DEFAULT[i] : n; }
     /** Saved source; an app that is no longer installed/launchable falls back to Live TV. */
     String pillSrc(int i){ String s=a.prefs().getString(pillKey(i, SRC), SRC_LIVE); return appLabel(s)!=null ? s : SRC_LIVE; }
@@ -67,11 +68,12 @@ class LauncherSettings {
         items.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
         items.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         items.add(new Flag("Show weather", PREF_WX, true, null, null));
-        for (int i=0;i<SegBar.PILLS;i++){
-            if (i>0) items.add(new Flag(pillLabel(i), pillKey(i, ON), false, null, null));
-            items.add(new Name(i)); items.add(new Shows(i));
-        }
         addRows(panel, items);
+        for (int i=0;i<SegBar.PILLS;i++){
+            PillToggle t=new PillToggle(i); items.add(t); addRow(panel, t, false);
+            for (Item sub: new Item[]{new Name(i), new Shows(i)}){ items.add(sub); t.subs.add(sub); addRow(panel, sub, true); }
+        }
+        syncSubs();
         TextView credit=a.text(CREDIT, CREDIT_TEXT, CREDIT_COLOR, "sans-serif"); credit.setGravity(Gravity.CENTER); credit.setFocusable(false);
         panel.addView(credit, new LinearLayout.LayoutParams(-1, a.p(CREDIT_H)));
         page=scroll(panel);
@@ -88,12 +90,16 @@ class LauncherSettings {
         p.addView(t, new LinearLayout.LayoutParams(-1, a.p(TITLE_H)));
         return p;
     }
-    void addRows(LinearLayout into, List<Item> rows){
-        for (int i=0;i<rows.size();i++){
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)); if (i>0) lp.topMargin=a.p(SettingsController.ROW_GAP);
-            into.addView(rows.get(i), lp);
-        }
+    void addRows(LinearLayout into, List<Item> rows){ for (Item r: rows) addRow(into, r, false); }
+    /** Adds a row under the previous one; sub = a pill's Name/Shows row, indented so it reads as belonging to the toggle above. */
+    void addRow(LinearLayout into, Item r, boolean sub){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H));
+        if (into.getChildCount()>1) lp.topMargin=a.p(SettingsController.ROW_GAP); // child 0 is the title
+        if (sub){ lp.leftMargin=a.p(SUB_INDENT); r.sub=true; }
+        into.addView(r, lp);
     }
+    /** Shows each pill's Name/Shows rows only while that pill is on. */
+    void syncSubs(){ for (Item it: items) if (it instanceof PillToggle) for (Item s: ((PillToggle)it).subs) s.setVisibility(pillOn(((PillToggle)it).pill)?View.VISIBLE:View.GONE); }
     /** Scrolls when taller than the screen; focusing a row scrolls it into view. */
     ScrollView scroll(View content){ ScrollView s=new ScrollView(a); s.setVerticalScrollBarEnabled(false); s.addView(content); return s; }
     FrameLayout.LayoutParams centred(){ return a.lp(a.p(W), -2, Gravity.CENTER, 0, a.p(EDGE), 0, a.p(EDGE)); }
@@ -104,6 +110,7 @@ class LauncherSettings {
         screen.animate().cancel(); screen.setAlpha(0f); screen.setVisibility(View.VISIBLE); screen.bringToFront();
         screen.animate().alpha(1f).setDuration(FADE_MS).start();
         for (Item it: items) it.invalidate(); // pill sources may have changed with installs/uninstalls
+        syncSubs();
         items.get(0).requestFocus();
     }
     void close(){
@@ -133,7 +140,7 @@ class LauncherSettings {
         for (Choice c: ch) if (c.src.equals(src)){ at=c; break; }
         at.current=true; subRows.addAll(ch);
         LinearLayout list=new LinearLayout(a); list.setOrientation(LinearLayout.VERTICAL); addRows(list, subRows);
-        openSub(from, from.label).addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
+        openSub(from, pillLabel(from.pill)+" "+from.label.toLowerCase()).addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
         at.requestFocus();
     }
     /** Rename field: the on-screen keyboard's Done/Enter saves (an empty name restores the default), Back cancels. */
@@ -162,7 +169,7 @@ class LauncherSettings {
             }
             return true;
         });
-        openSub(from, from.label).addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
+        openSub(from, pillLabel(from.pill)+" "+from.label.toLowerCase()).addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
         a.searchDim.showKb(field);
     }
 
@@ -173,7 +180,10 @@ class LauncherSettings {
         if (e.getAction()!=KeyEvent.ACTION_DOWN) return true;
         List<Item> rows=sub!=null?subRows:items;
         int i=rows.indexOf(a.getCurrentFocus());
-        if (k==KeyEvent.KEYCODE_DPAD_UP || k==KeyEvent.KEYCODE_DPAD_DOWN) rows.get(Math.max(0, Math.min(rows.size()-1, i+(k==KeyEvent.KEYCODE_DPAD_DOWN?1:-1)))).requestFocus();
+        if (k==KeyEvent.KEYCODE_DPAD_UP || k==KeyEvent.KEYCODE_DPAD_DOWN){
+            int step=k==KeyEvent.KEYCODE_DPAD_DOWN?1:-1;
+            for (int j=i+step; j>=0 && j<rows.size(); j+=step) if (rows.get(j).getVisibility()==View.VISIBLE){ rows.get(j).requestFocus(); break; }
+        }
         else if (i>=0 && (k==KeyEvent.KEYCODE_DPAD_LEFT || k==KeyEvent.KEYCODE_DPAD_RIGHT || (ok(k) && e.getRepeatCount()==0))) rows.get(i).act(k);
         return true;
     }
@@ -182,6 +192,12 @@ class LauncherSettings {
         Item(String label){ super(LauncherSettings.this.a, label); }
         /** Left/Right or Centre/Enter (k) on the focused row. */
         abstract void act(int k);
+    }
+    /** v107: pill on/off toggle; its Name/Shows sub-rows follow it and appear only while it is on. Focus stays on the toggle when it is turned off. */
+    class PillToggle extends Flag {
+        final int pill; final List<Item> subs=new ArrayList<>();
+        PillToggle(int pill){ super(pillLabel(pill), pillKey(pill, ON), pill==0, null, null); this.pill=pill; }
+        @Override void act(int k){ super.act(k); syncSubs(); }
     }
     /** Boolean setting: a switch, or two named values (off/on) when given. */
     class Flag extends Item {
@@ -193,7 +209,7 @@ class LauncherSettings {
     /** Pill row that opens a sub-dialog on Centre; its value carries a › hint. */
     abstract class Link extends Item {
         final int pill;
-        Link(int pill, String what){ super(pillLabel(pill)+" "+what); this.pill=pill; }
+        Link(int pill, String what){ super(what); this.pill=pill; }
         abstract String text();
         abstract void open();
         @Override void act(int k){ if (ok(k)) open(); }

@@ -144,7 +144,7 @@ class HomeLayout {
         a.grid.buildHomeGrid();
 
         a.setContentView(a.root);
-        a.h.post(()->a.tabBar.hi().requestFocus());
+        a.h.post(()->{ if (a.tabBar.getVisibility()==View.VISIBLE) a.tabBar.hi().requestFocus(); else a.focus.focusHomeApp(); });
     
     }
 }
