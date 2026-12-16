@@ -236,6 +236,7 @@ class LauncherSettings {
         topPage.view.animate().cancel();topPage.view.setTranslationX(0);topPage.view.setVisibility(View.VISIBLE);
         currentPage=topPage; page=topPage.view; subtitle.setText("Launcher Settings"); refreshSummaries();
         topPage.rows.get(0).requestFocus();
+        a.grid.lockBehind();
     }
     /** Rows re-read their prefs: pill sources (installs/uninstalls, a restored backup), every row's value, the rows that show. */
     void reload(){ for(int i=0;i<SegBar.PILL_COUNT;i++) refreshPillSrc(i); for (Item it: items) it.invalidate(); syncSubs(); }
@@ -244,6 +245,7 @@ class LauncherSettings {
     void close(){
         if (!open) return;
         open=false; a.pin.unlocked=false;
+        a.grid.lockBehind();
         a.applyLauncher();
         View target=a.settingsReturnView; a.settingsReturnView=null; if (target!=null) target.requestFocus();
         screen.animate().translationX(-a.p(W)).setDuration(SLIDE_MS).setInterpolator(SLIDE_EASE).withEndAction(()->{ if (!open) screen.setVisibility(View.GONE); }).start();

@@ -93,6 +93,7 @@ class PinLock {
         a.root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
         keys[FIRST_DIGIT_KEY].requestFocus();
         overlay.setAlpha(0f); overlay.animate().alpha(1f).setDuration(FADE_MS).setInterpolator(a.dragIp).start();
+        a.grid.lockBehind();
     }
     /** Closes the entry; if focus is still on the keypad, it goes back to where it was. */
     void close(){
@@ -100,6 +101,7 @@ class PinLock {
         final FrameLayout o=overlay; View back=returnFocus; boolean keypadFocus=inside(o, a.getCurrentFocus());
         overlay=null; title=null; msg=null; dots=null; keys=null; check=null; returnFocus=null;
         o.animate().cancel(); o.animate().alpha(0f).setDuration(FADE_MS).setInterpolator(a.dragIp).withEndAction(()->a.root.removeView(o)).start();
+        a.grid.lockBehind();
         if (keypadFocus && back!=null && back.isShown()) back.requestFocus();
     }
     static boolean inside(ViewGroup g, View v){ for (; v!=null; v=v.getParent() instanceof View?(View)v.getParent():null) if (v==g) return true; return false; }

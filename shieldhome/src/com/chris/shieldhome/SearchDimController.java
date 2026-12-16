@@ -7,8 +7,6 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 
 class SearchDimController {
-    static final long KB_RETRY_MS=100;
-    static final int KB_FOCUS_RETRIES=10;
     final MainActivity a;
     SearchDimController(MainActivity a) { this.a=a; }
     /** Dim slider: fill eases toward its target each frame (fraction of the remaining distance per 16 ms frame), snapping within DIM_FILL_EPS.
@@ -57,20 +55,10 @@ class SearchDimController {
     void showKb(EditText f){
         android.view.inputmethod.InputMethodManager imm=(android.view.inputmethod.InputMethodManager)a.getSystemService(a.INPUT_METHOD_SERVICE);
         if (imm==null || f==null) return;
-        int[] retries={0};
-        Runnable[] attempt=new Runnable[1];
-        attempt[0]=()->{
-            if (!f.isAttachedToWindow()) return;
+        f.post(()->{
             f.requestFocus();
-            if (f.hasWindowFocus()){
-                if (!imm.showSoftInput(f, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT))
-                    imm.showSoftInput(f, android.view.inputmethod.InputMethodManager.SHOW_FORCED);
-            } else if (retries[0]++<KB_FOCUS_RETRIES) f.postDelayed(attempt[0], KB_RETRY_MS);
-        };
-        if (f.isAttachedToWindow()) f.post(attempt[0]);
-        else f.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
-            @Override public void onViewAttachedToWindow(View v){ f.removeOnAttachStateChangeListener(this); f.post(attempt[0]); }
-            @Override public void onViewDetachedFromWindow(View v){ }
+            if (!imm.showSoftInput(f, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT))
+                imm.showSoftInput(f, android.view.inputmethod.InputMethodManager.SHOW_FORCED);
         });
     }
     void hideKb(EditText f){

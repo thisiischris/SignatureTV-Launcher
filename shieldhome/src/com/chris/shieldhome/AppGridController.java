@@ -509,7 +509,8 @@ class AppGridController {
         p.setPivotY(Math.max(0, Math.min(mh, loc[1]+anchor.getHeight()/2f-y)));
         p.setAlpha(0f); p.setScaleX(0.3f); p.setScaleY(0.3f);
         this.a.appMenu=p; this.a.root.addView(p, lp);
-        if (old!=null){ if (first!=null) first.requestFocus(); old.animate().cancel(); this.a.root.removeView(old); }
+        if (old!=null){ old.animate().cancel(); this.a.root.removeView(old); }
+        if (old!=null && first!=null) first.requestFocus();
         lockBehind();
         p.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(0.9f)).start();
         final View f0=first;
@@ -552,10 +553,11 @@ class AppGridController {
         int n=ix+(down?1:-1);
         if (n>=0 && n<items.size()) items.get(n).requestFocus();
     }
-    /** Confines focus to the topmost overlay (the app menu, else an open folder); with neither open, everything is focusable again. */
+    boolean behindLocked(){ return this.a.appMenu!=null || this.a.folders.overlay!=null || this.a.pin.overlay!=null || this.a.launcher.open; }
+    /** Confines focus to the topmost overlay; with none open, everything is focusable again. */
     void lockBehind(){
         if (this.a.root==null) return;
-        View top=this.a.appMenu!=null?this.a.appMenu:this.a.folders.overlay;
+        View top=this.a.appMenu!=null?this.a.appMenu:this.a.folders.overlay!=null?this.a.folders.overlay:this.a.pin.overlay!=null?this.a.pin.overlay:this.a.launcher.open?this.a.launcher.screen:null;
         boolean on=top!=null;
         for (int i=0;i<this.a.root.getChildCount();i++){
             View c=this.a.root.getChildAt(i);
@@ -572,6 +574,7 @@ class AppGridController {
                 else if (c==this.a.dimBar) c.setFocusable(false);
                 else c.setFocusable(true);
             }
+            else if (c==this.a.wallpaper.lock) c.setFocusable(!on && this.a.wallpaper.lockShown());
         }
     }
     void closeMenu(){ closeMenu(true); }
