@@ -26,7 +26,7 @@ class SettingsController {
     void postSync(){ a.h.removeCallbacks(syncR); a.h.post(syncR); }
     /** Target visibility of the icon (not its mid-animation alpha), so a hide in flight can be reversed. */
     boolean iconShown;
-    PillView icon; Panel panel; ToggleRow heroRow, wallRow; Row[] rows; ValueAnimator morph; boolean open;
+    PillView icon; Panel panel; ToggleRow heroRow, wallRow; ValueAnimator morph; boolean open;
     SettingsController(MainActivity a){ this.a=a; }
 
     boolean heroOn(){ return a.prefs().getBoolean(PREF_HERO, true); }
@@ -39,15 +39,15 @@ class SettingsController {
         a.root.addView(icon, a.lp(a.p(ICON_D), a.p(ICON_D), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(ICON_Y), 0, 0));
         panel=new Panel(); panel.setVisibility(View.GONE);
         heroRow=new ToggleRow("Featured", PREF_HERO); wallRow=new ToggleRow("Wallpaper", PREF_WALL);
-        rows=new Row[]{heroRow, wallRow, new LinkRow()};
         int rw=a.p(PANEL_W-2*PANEL_PAD);
-        for (int i=0;i<rows.length;i++) panel.addView(rows[i], a.lp(rw, a.p(ROW_H), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(PANEL_PAD+i*(ROW_H+ROW_GAP)), 0, 0));
+        panel.addView(heroRow, a.lp(rw, a.p(ROW_H), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(PANEL_PAD), 0, 0));
+        panel.addView(wallRow, a.lp(rw, a.p(ROW_H), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(PANEL_PAD+ROW_H+ROW_GAP), 0, 0));
         a.root.addView(panel, a.lp(a.p(PANEL_W+2*PANEL_BLEED), a.p(panelH()+PANEL_BLEED), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(ICON_Y), 0, 0));
         a.root.getViewTreeObserver().addOnGlobalFocusChangeListener(focusL);
         if (heroOn() && wallOn()) a.prefs().edit().putBoolean(PREF_WALL, false).apply(); // load: keep hero_on, drop wallpaper
         applyHero();
     }
-    float panelH(){ return 2*PANEL_PAD+rows.length*ROW_H+(rows.length-1)*ROW_GAP; }
+    float panelH(){ return 2*PANEL_PAD+2*ROW_H+ROW_GAP; }
 
     /** Icon shows while Play Now (featured card on; kept on purpose so the menu is visible with the featured card selected), the wallpaper lock, the icon, or anything in the top bar (dim pill, Search and its halves) has focus. It is reached by pressing Right from Search. */
     void syncIcon(){
@@ -96,14 +96,14 @@ class SettingsController {
         morph.start();
     }
 
-    /** While open the panel owns the d-pad: Up/Down between rows, Centre toggles (or opens Launcher settings), Back collapses into the icon. */
+    /** While open the panel owns the d-pad: Up/Down between rows, Centre toggles, Back collapses into the icon. */
     boolean key(KeyEvent e){
         int k=e.getKeyCode();
         if (k==KeyEvent.KEYCODE_BACK){ if (e.getAction()==KeyEvent.ACTION_UP) closePanel(); return true; }
         if (k==KeyEvent.KEYCODE_DPAD_CENTER || k==KeyEvent.KEYCODE_ENTER) return a.superDispatchKey(e);
         if (e.getAction()==KeyEvent.ACTION_DOWN){
-            int i=java.util.Arrays.asList(rows).indexOf(a.getCurrentFocus());
-            if (k==KeyEvent.KEYCODE_DPAD_UP || k==KeyEvent.KEYCODE_DPAD_DOWN) rows[Math.max(0, Math.min(rows.length-1, i+(k==KeyEvent.KEYCODE_DPAD_DOWN?1:-1)))].requestFocus();
+            if (k==KeyEvent.KEYCODE_DPAD_UP) heroRow.requestFocus();
+            else if (k==KeyEvent.KEYCODE_DPAD_DOWN) wallRow.requestFocus();
         }
         return true;
     }
@@ -145,7 +145,7 @@ class SettingsController {
     abstract static class Row extends View {
         static final float SW_W=30f, SW_H=16f, LABEL=12f, PAD=14f, VALUE_MAX=0.5f;
         static final int FG_FOCUS=Color.rgb(22,22,30), VALUE=Color.argb(170,255,255,255);
-        static final String CHEVRON="\u203A", PREV="\u2039  ", NEXT="  \u203A";
+        static final String PREV="\u2039  ", NEXT="  \u203A";
         final MainActivity a; final String label; final android.text.TextPaint pt=new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
         Row(MainActivity a, String label){ super(a); this.a=a; this.label=label; setFocusable(true); setClickable(true); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); }
         abstract void value(Canvas c, float w, float h, boolean fo);
@@ -179,11 +179,5 @@ class SettingsController {
         ToggleRow(String label, String key){ super(SettingsController.this.a, label); this.key=key; setOnClickListener(v->toggle(key)); }
         void sync(){ on=a.prefs().getBoolean(key, PREF_HERO.equals(key)); invalidate(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ drawSwitch(c, w, h, on, fo); }
-    }
-
-    /** v104: opens Launcher settings (the panel collapses first); a chevron instead of a switch. */
-    class LinkRow extends Row {
-        LinkRow(){ super(SettingsController.this.a, "Launcher settings"); setOnClickListener(v->{ closePanel(); a.launcher.show(); }); }
-        @Override void value(Canvas c, float w, float h, boolean fo){ drawRight(c, w, h, fo, CHEVRON); }
     }
 }

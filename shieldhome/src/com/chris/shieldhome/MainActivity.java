@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
     static final int TILE = Color.argb(34, 255, 255, 255), FOCUS = Color.rgb(64, 156, 255), BG = Color.rgb(8, 8, 16);
     static final int HERO_SCRIM_RGB=0x050507; // darker than BG 0x080810 so the wash doesn't read as wallpaper
     static final float HERO_LEFT_FADE=0.24f;
-    static final int TILE_R = 11;
+    static final int TILE_R = 11, TILE_FG = Color.rgb(230,229,236); // TILE_FG: icon-tile label and drawn icon
     static final long HERO_ROTATE_MS = 16000;
     final android.view.animation.DecelerateInterpolator focusInterpolator = new android.view.animation.DecelerateInterpolator();
     static final float APP_FOCUS=1.12f, APP_HOLD=1.15f, APP_W=142.5f, APP_H=78.5f, APP_HG=19.8f, APP_VG=21f, APP_GRID_Y=467.5f; // v89: calmer focus growth (was 1.20/1.23; hold stays 0.03 above focus)
@@ -238,30 +238,41 @@ public class MainActivity extends Activity {
         hsv[1]=Math.min(hsv[1], 0.80f); hsv[2]=Math.max(hsv[2], 0.92f);
         return Color.HSVToColor(hsv);
     }
+    /** Rounded tile background (TILE fill, hairline edge); returned so banner/icon tiles can recolour it. */
+    GradientDrawable tileBg(FrameLayout f){ f.setClipToOutline(true); GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(p(TILE_R)); bg.setColor(TILE); bg.setStroke(1, Color.argb(30,255,255,255)); f.setBackground(bg); return bg; }
+    /** Icon-and-label tile body: centred icon on top, label below (system Settings, apps without a banner, Launcher Settings). */
+    void iconLabel(FrameLayout f, Drawable icon, String label){
+        ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.FIT_CENTER); iv.setImageDrawable(icon);
+        f.addView(iv, lp(p(30), p(30), Gravity.CENTER_HORIZONTAL|Gravity.TOP, 0, p(9), 0, 0));
+        TextView t = text(label, 11, TILE_FG, "sans-serif"); t.setSingleLine(); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER);
+        f.addView(t, lp(-1, -2, Gravity.BOTTOM, p(6), 0, p(6), p(8)));
+    }
     View appTile(final String pkg, String cls, String label){
-        FrameLayout f = new FrameLayout(this); f.setClipToOutline(true);
-        GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(p(TILE_R)); bg.setColor(TILE); bg.setStroke(1, Color.argb(30,255,255,255)); f.setBackground(bg);
-        ImageView iv = new ImageView(this);
+        FrameLayout f = new FrameLayout(this); GradientDrawable bg = tileBg(f);
         Drawable banner = null; ComponentName cn = new ComponentName(pkg, cls);
         try { banner = pm.getActivityBanner(cn); if (banner==null) banner = pm.getApplicationBanner(pkg); } catch (Exception e) {}
         boolean settings = pkg.equals("com.android.tv.settings");
         if (banner != null && !settings){
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP); iv.setImageDrawable(banner);
+            ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.CENTER_CROP); iv.setImageDrawable(banner);
             bg.setColor(brandColor(banner, true)); bg.setStroke(0, 0);
             f.addView(iv, new FrameLayout.LayoutParams(-1,-1));
             View sheen = new View(this); sheen.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.argb(28,255,255,255), Color.TRANSPARENT, Color.argb(40,0,0,0)}));
             f.addView(sheen, new FrameLayout.LayoutParams(-1,-1));
         } else {
             Drawable icon = null; try { icon = pm.getActivityIcon(cn);} catch(Exception e){}
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER); iv.setImageDrawable(icon);
             bg.setColor(settings ? TILE : brandColor(icon, false));
-            f.addView(iv, lp(p(30), p(30), Gravity.CENTER_HORIZONTAL|Gravity.TOP, 0, p(9), 0, 0));
-            TextView t = text(label, 11, Color.rgb(230,229,236), "sans-serif"); t.setSingleLine(); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER);
-            f.addView(t, lp(-1, -2, Gravity.BOTTOM, p(6), 0, p(6), p(8)));
+            iconLabel(f, icon, label);
         }
         final Intent li = new Intent(Intent.ACTION_MAIN).setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         View gv = focusable(f, TILE_R, APP_FOCUS, ()->{ try{ startActivity(li);}catch(Exception e){} });
         gv.setTag(pkg); return gv;
+    }
+    /** v105: Launcher Settings tile, styled like the system Settings tile; opens the settings page. Tagged TILE_KEY (not a package). */
+    View launcherTile(){
+        FrameLayout f = new FrameLayout(this); tileBg(f);
+        iconLabel(f, new LauncherSettings.GearIcon(TILE_FG), LauncherSettings.TILE_LABEL);
+        View gv = focusable(f, TILE_R, APP_FOCUS, launcher::show);
+        gv.setTag(LauncherSettings.TILE_KEY); return gv;
     }
     // Banner: use its edge colour so the banner blends into the tile. Icon: dominant (most saturated common) colour, darkened.
     int brandColor(Drawable d, boolean edge){
