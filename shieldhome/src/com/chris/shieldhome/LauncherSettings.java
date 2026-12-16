@@ -26,22 +26,24 @@ class LauncherSettings {
     static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
     static final float W=300f, TITLE=13f, TITLE_H=34f;
     static final float HEADER_H=76f, HEADER_PAD=22f, HEADER_ICON=32f, HEADER_GAP=13f, HEADER_TITLE=18f, HEADER_SUBTITLE=9.5f;
-    static final float SECTION_H=22f, SECTION_TEXT=11f, SECTION_GAP=12f, SECTION_SPACING=0.08f;
+    static final float CATEGORY_H=54f, SUMMARY_TEXT=8.5f, SUMMARY_GAP=2f, CATEGORY_HINT_W=36f;
     static final long SLIDE_MS=240;
+    static final long PAGE_MS=200;
     static final android.view.animation.Interpolator SLIDE_EASE=new android.view.animation.PathInterpolator(0.2f,0f,0f,1f);
     static final int HEADER_TITLE_COLOR=Color.rgb(245,245,250), HEADER_SUBTITLE_COLOR=Color.argb(165,225,225,238), HEADER_TOP=Color.argb(232,21,20,29), HEADER_BOTTOM=Color.argb(232,36,34,47);
     static final int FILL=Color.argb(232,36,34,47), SUB_FILL=Color.argb(248,36,34,47);
-    static final int SECTION_COLOR=Color.argb(224,232,240,255);
+    static final int SUMMARY_COLOR=Color.argb(155,225,225,238);
     /** Marks the current choice in the source picker. */
     static final String CHECK="✓";
-    /** Data-source credit under the rows (MET Norway licence attribution); not focusable. */
     static final String CREDIT="Weather data from MET Norway";
-    static final float CREDIT_H=18f, CREDIT_TEXT=8.5f;
+    static final float CREDIT_H=30f, CREDIT_TEXT=8.5f;
     static final int CREDIT_COLOR=Color.argb(110,255,255,255);
     final String[] effectivePillSrc={SRC_LIVE,SRC_LIVE,SRC_LIVE};
     static boolean ok(int k){ return k==KeyEvent.KEYCODE_DPAD_CENTER || k==KeyEvent.KEYCODE_ENTER; }
     final MainActivity a; final List<Item> items=new ArrayList<>(), subRows=new ArrayList<>();
-    FrameLayout screen; ScrollView page; boolean open;
+    final List<Page> pages=new ArrayList<>();
+    FrameLayout screen, pageHost; ScrollView page; boolean open;
+    Page currentPage, topPage; TextView subtitle;
     /** Open sub-dialog (source picker or rename field) shown in place of the list, the row that opened it, and the rename field; null when none. */
     LinearLayout sub; Item subFrom; EditText field;
     LauncherSettings(MainActivity a){ this.a=a; }
@@ -73,28 +75,39 @@ class LauncherSettings {
         float radius=a.p(SettingsController.PANEL_R); panelBg.setCornerRadii(new float[]{0,0,radius,radius,radius,radius,0,0});
         panel.setBackground(panelBg);
         addHeader(panel);
-        // The header stays fixed while this complete sectioned list scrolls.
-        LinearLayout body=new LinearLayout(a); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(a.p(SettingsController.PANEL_PAD),0,a.p(SettingsController.PANEL_PAD),0);
-        addSection(body,"General");
-        items.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
-        items.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
-        items.add(new Flag("Show weather", PREF_WX, true, null, null));
-        items.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
-        for(Item it:items)addRow(body,it,false);
-        addSection(body,"Pills");
-        for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); items.add(t); addRow(body,t,false); for(Item s:new Item[]{new Name(i),new App(i)}){items.add(s);t.subs.add(s);addRow(body,s,true);} }
-        addSection(body,"Wallpaper");
-        for (Item it: new Item[]{new MenuFlag("Featured", SettingsController.PREF_HERO), new MenuFlag("Wallpaper", SettingsController.PREF_WALL)}){ items.add(it); addRow(body,it,false); }
-        Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
-        items.add(androidSettings); addRow(body,androidSettings,false); ((LinearLayout.LayoutParams)androidSettings.getLayoutParams()).topMargin=a.p(SECTION_H);
-        syncSubs();
-        TextView credit=a.text(CREDIT, CREDIT_TEXT, CREDIT_COLOR, "sans-serif"); credit.setGravity(Gravity.CENTER); credit.setFocusable(false);
-        body.addView(credit, new LinearLayout.LayoutParams(-1, a.p(CREDIT_H)));
-        page=scroll(body);
-        panel.addView(page, new LinearLayout.LayoutParams(-1, 0, 1f));
+        pageHost=new FrameLayout(a); pageHost.setClipChildren(true); pageHost.setClipToPadding(true);
+        panel.addView(pageHost, new LinearLayout.LayoutParams(-1, 0, 1f));
+        buildPages();
         screen.addView(panel, sidePanel());
         a.root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
     }
+    void buildPages(){
+        Page general=new Page("General"), pills=new Page("Pills"), wallpaper=new Page("Wallpaper"), about=new Page("About");
+        general.rows.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
+        general.rows.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
+        general.rows.add(new Flag("Show weather", PREF_WX, true, null, null));
+        general.rows.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
+        for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); pills.rows.add(t); for(Item s:new Item[]{new Name(i),new App(i)}){s.sub=true;t.subs.add(s);pills.rows.add(s);} }
+        wallpaper.rows.add(new MenuFlag("Featured", SettingsController.PREF_HERO)); wallpaper.rows.add(new MenuFlag("Wallpaper", SettingsController.PREF_WALL));
+        Page top=new Page(null); topPage=top;
+        for(Page p:new Page[]{general,pills,wallpaper,about}){ pages.add(p); top.rows.add(new CategoryRow(p)); }
+        Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
+        top.rows.add(androidSettings);
+        about.content.addView(aboutText("Signature TV", HEADER_TITLE, HEADER_TITLE_COLOR), new LinearLayout.LayoutParams(-1,a.p(42)));
+        android.content.pm.PackageInfo info=null;
+        try { info=a.pm.getPackageInfo(a.getPackageName(),0); } catch(Exception ignored){}
+        String version=info==null?"":versionLabel(info);
+        about.content.addView(aboutText(version, TITLE, SUMMARY_COLOR), new LinearLayout.LayoutParams(-1,a.p(30)));
+        TextView credit=a.text(CREDIT,CREDIT_TEXT,CREDIT_COLOR,"sans-serif"); credit.setGravity(Gravity.CENTER_VERTICAL); credit.setPadding(a.p(SettingsController.Row.PAD),0,0,0); credit.setFocusable(false);
+        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,a.p(CREDIT_H)); cp.topMargin=a.p(12); about.content.addView(credit,cp);
+        for(Page p:pages){ p.view=scroll(p.content); p.view.setVisibility(View.GONE); pageHost.addView(p.view,new FrameLayout.LayoutParams(-1,-1)); }
+        top.view=scroll(top.content); pageHost.addView(top.view,new FrameLayout.LayoutParams(-1,-1));
+        currentPage=top; page=top.view; page.setVisibility(View.VISIBLE);
+        for(Page p:pages)for(Item it:p.rows){items.add(it);if(!(it instanceof CategoryRow))addRow(p.content,it,it.sub);}
+        for(Item it:top.rows){items.add(it);addTopRow(top.content,it);}
+        syncSubs();
+    }
+    TextView aboutText(String s,float size,int color){ TextView t=a.text(s,size,color,"sans-serif"); t.setGravity(Gravity.CENTER_VERTICAL); t.setPadding(a.p(SettingsController.Row.PAD),0,0,0); return t; }
     void addHeader(LinearLayout into){
         LinearLayout header=new LinearLayout(a); header.setGravity(Gravity.CENTER_VERTICAL); header.setOrientation(LinearLayout.HORIZONTAL);
         header.setPadding(a.p(HEADER_PAD), 0, a.p(HEADER_PAD), 0);
@@ -102,7 +115,7 @@ class LauncherSettings {
         header.addView(icon, new LinearLayout.LayoutParams(a.p(HEADER_ICON), a.p(HEADER_ICON)));
         LinearLayout words=new LinearLayout(a); words.setOrientation(LinearLayout.VERTICAL); words.setGravity(Gravity.CENTER_VERTICAL);
         TextView title=a.text("Signature TV", HEADER_TITLE, HEADER_TITLE_COLOR, "sans-serif-medium");
-        TextView subtitle=a.text("Launcher Settings", HEADER_SUBTITLE, HEADER_SUBTITLE_COLOR, "sans-serif");
+        subtitle=a.text("Launcher Settings", HEADER_SUBTITLE, HEADER_SUBTITLE_COLOR, "sans-serif");
         words.addView(title,new LinearLayout.LayoutParams(-2,-2)); words.addView(subtitle,new LinearLayout.LayoutParams(-2,-2));
         LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-2, -2); titleLp.leftMargin=a.p(HEADER_GAP); header.addView(words,titleLp);
         into.addView(header,new LinearLayout.LayoutParams(-1,a.p(HEADER_H)));
@@ -117,8 +130,32 @@ class LauncherSettings {
         }
         @Override protected void onDraw(Canvas c){ super.onDraw(c); float h=a.p(HEADER_H); gradientPaint.setShader(new LinearGradient(0,0,0,h,HEADER_TOP,HEADER_BOTTOM,Shader.TileMode.CLAMP)); c.drawRect(0,0,getWidth(),h,gradientPaint); gradientPaint.setShader(null); }
     }
-    void addSection(LinearLayout into, String title){ TextView t=a.text(title, SECTION_TEXT, SECTION_COLOR, "sans-serif"); t.setLetterSpacing(SECTION_SPACING); t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); t.setGravity(Gravity.CENTER_VERTICAL); t.setPadding(a.p(SettingsController.Row.PAD),0,0,0); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.p(SECTION_H)); lp.topMargin=a.p(SECTION_GAP); into.addView(t,lp); }
-    void refreshMenuFlags(){ for(Item it:items) if(it instanceof MenuFlag) it.invalidate(); }
+    void addTopRow(LinearLayout into,Item r){ LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.p(CATEGORY_H)); if(into.getChildCount()>0)lp.topMargin=a.p(SettingsController.ROW_GAP); into.addView(r,lp); }
+    void refreshMenuFlags(){ for(Item it:items) if(it instanceof MenuFlag) it.invalidate(); refreshSummaries(); }
+    class Page {
+        final String title; final List<Item> rows=new ArrayList<>(); final LinearLayout content=new LinearLayout(a); ScrollView view; CategoryRow opener;
+        Page(String title){this.title=title;content.setOrientation(LinearLayout.VERTICAL);content.setPadding(a.p(SettingsController.PANEL_PAD),0,a.p(SettingsController.PANEL_PAD),a.p(SettingsController.PANEL_PAD));}
+    }
+    String summary(Page p){
+        if("General".equals(p.title)) return (clock24()?"24-hour":"12-hour")+" · "+(flag(PREF_TEMP_C,false)?"°C":"°F")+" · Weather "+(weatherOn()?"on":"off");
+        if("Pills".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<3;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
+        if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?"Wallpaper":"Off";
+        android.content.pm.PackageInfo info=null; try{info=a.pm.getPackageInfo(a.getPackageName(),0);}catch(Exception ignored){} return info==null?"Version unavailable":"Version "+info.versionName+" ("+info.versionCode+")";
+    }
+    String versionLabel(android.content.pm.PackageInfo info){ return "Version "+info.versionName+" ("+info.versionCode+")"; }
+    String join(List<String> values){ StringBuilder b=new StringBuilder(); for(String v:values){if(b.length()>0)b.append(" · ");b.append(v);}return b.toString(); }
+    void refreshSummaries(){ for(Item it:topPage.rows)if(it instanceof CategoryRow)it.invalidate(); }
+    void showPage(Page next, boolean back){
+        if(next==currentPage)return;
+        Item focus=back?currentPage.opener:next.rows.isEmpty()?null:next.rows.get(0);
+        ScrollView old=currentPage.view, incoming=next.view; int dir=back?-1:1;
+        old.animate().cancel(); incoming.animate().cancel(); incoming.setVisibility(View.VISIBLE); pageHost.bringChildToFront(incoming); incoming.setTranslationX(dir*a.p(W));
+        currentPage=next; page=incoming; subtitle.setText(next==topPage?"Launcher Settings":next.title);
+        float dx=-dir*a.p(W);
+        old.animate().translationX(dx).setDuration(PAGE_MS).setInterpolator(SLIDE_EASE).withEndAction(()->{if(old!=currentPage.view)old.setVisibility(View.GONE);old.setTranslationX(0);}).start();
+        incoming.animate().translationX(0).setDuration(PAGE_MS).setInterpolator(SLIDE_EASE).start();
+        if(focus!=null)focus.requestFocus(); else incoming.clearFocus();
+    }
     /** Rounded panel with a centred title; the list and sub-dialogs share it. */
     LinearLayout panel(String title){
         LinearLayout p=new LinearLayout(a); p.setOrientation(LinearLayout.VERTICAL);
@@ -151,7 +188,10 @@ class LauncherSettings {
         screen.animate().translationX(0).setDuration(SLIDE_MS).setInterpolator(SLIDE_EASE).start();
         for (Item it: items) it.invalidate(); // pill sources may have changed with installs/uninstalls
         syncSubs();
-        items.get(0).requestFocus();
+        for(Page p:pages){p.view.animate().cancel();p.view.setTranslationX(0);p.view.setVisibility(View.GONE);}
+        topPage.view.animate().cancel();topPage.view.setTranslationX(0);topPage.view.setVisibility(View.VISIBLE);
+        currentPage=topPage; page=topPage.view; subtitle.setText("Launcher Settings"); refreshSummaries();
+        topPage.rows.get(0).requestFocus();
     }
     void close(){
         if (!open) return;
@@ -215,15 +255,15 @@ class LauncherSettings {
     }
 
     void applyLive(){
-        a.applyLauncher();
+        a.applyLauncher(); refreshSummaries();
     }
 
     boolean key(KeyEvent e){
         int k=e.getKeyCode();
-        if (k==KeyEvent.KEYCODE_BACK){ if (e.getAction()==KeyEvent.ACTION_UP){ if (sub!=null) closeSub(); else close(); } return true; }
+        if (k==KeyEvent.KEYCODE_BACK){ if (e.getAction()==KeyEvent.ACTION_UP){ if (sub!=null) closeSub(); else if(currentPage!=topPage)showPage(topPage,true);else close(); } return true; }
         if (field!=null){ a.superDispatchKey(e); return true; } // rename: keys go to the field only (consumed here so focus never leaves it)
         if (e.getAction()!=KeyEvent.ACTION_DOWN) return true;
-        List<Item> rows=sub!=null?subRows:items;
+        List<Item> rows=sub!=null?subRows:currentPage.rows;
         int i=rows.indexOf(a.getCurrentFocus());
         if (k==KeyEvent.KEYCODE_DPAD_UP || k==KeyEvent.KEYCODE_DPAD_DOWN){
             int step=k==KeyEvent.KEYCODE_DPAD_DOWN?1:-1;
@@ -238,6 +278,26 @@ class LauncherSettings {
         /** Left/Right or Centre/Enter (k) on the focused row. */
         abstract void act(int k);
     }
+    class CategoryRow extends Item {
+        final Page target;
+        CategoryRow(Page target){super(target.title);this.target=target;}
+        String summary(){return LauncherSettings.this.summary(target);}
+        @Override void act(int k){if(ok(k)){target.opener=this;showPage(target,false);}}
+        @Override void value(Canvas c,float w,float h,boolean fo){ }
+        @Override protected void onDraw(Canvas c){
+            float w=getWidth(),h=getHeight();boolean fo=isFocused(); if(fo){pt.setColor(Color.argb(240,255,255,255));c.drawRoundRect(0,0,w,h,h/2,h/2,pt);}
+            pt.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));pt.setTextSize(a.p(SettingsController.Row.LABEL));pt.setColor(fo?SettingsController.Row.FG_FOCUS:Color.WHITE);
+            float left=a.p(SettingsController.Row.PAD);
+            // Centre the two-line block: title baseline, then the summary below it.
+            Paint.FontMetrics tf=pt.getFontMetrics(); pt.setTextSize(a.p(SUMMARY_TEXT)); Paint.FontMetrics sf=pt.getFontMetrics(); pt.setTextSize(a.p(SettingsController.Row.LABEL));
+            float block=tf.descent-tf.ascent+a.p(SUMMARY_GAP)+sf.descent-sf.ascent, titleY=(h-block)/2f-tf.ascent;
+            c.drawText(label,left,titleY,pt);
+            pt.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));pt.setTextSize(a.p(SUMMARY_TEXT));pt.setColor(fo?Color.argb(180,22,22,30):SUMMARY_COLOR);
+            String s=summary(); float max=w-left-a.p(CATEGORY_HINT_W); s=android.text.TextUtils.ellipsize(s,pt,max,android.text.TextUtils.TruncateAt.END).toString();
+            c.drawText(s,left,titleY+tf.descent+a.p(SUMMARY_GAP)-sf.ascent,pt);
+            pt.setTextSize(a.p(SettingsController.Row.LABEL));pt.setColor(fo?SettingsController.Row.FG_FOCUS:SUMMARY_COLOR);String hint=NEXT.trim();c.drawText(hint,w-a.p(SettingsController.Row.PAD)-pt.measureText(hint),baseline(h),pt);
+        }
+    }
     /** Live TV toggle; its Name/App sub-rows follow it and hide when it is turned off. */
     class PillToggle extends Flag {
         final int index;
@@ -248,7 +308,7 @@ class LauncherSettings {
     class MenuFlag extends Item {
         final String key;
         MenuFlag(String label,String key){ super(label); this.key=key; }
-        @Override void act(int k){ a.settings.toggle(key); invalidate(); }
+        @Override void act(int k){ a.settings.toggle(key); invalidate(); refreshSummaries(); }
         @Override void value(Canvas c,float w,float h,boolean fo){ drawSwitch(c,w,h,a.prefs().getBoolean(key,SettingsController.PREF_HERO.equals(key)),fo); }
     }
     /** Boolean setting: a switch, or two named values (off/on) when given. */
