@@ -35,7 +35,7 @@ class PillView extends View {
             if (icon==2) pt.setColor(fo?Color.WHITE:Color.rgb(225,224,228));
             else if (on) pt.setColor(fo?Color.WHITE:Color.rgb(229,227,228));
             else if (whiteFocus()) pt.setColor(FOCUS_FILL);
-            else pt.setColor(fo?Color.argb(185,102,100,119):Color.argb(140,60,58,75));
+            else pt.setColor(fo?activity.theme.surfaceFocus():activity.theme.surface());
             c.drawRoundRect(0,0,w,hh,r,r,pt);
             if (!on && icon!=2 && !whiteFocus()){ pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(1); pt.setColor(Color.argb(40,255,255,255)); c.drawRoundRect(.5f,.5f,w-.5f,hh-.5f,r,r,pt); }
             int fg = (icon==2||on||whiteFocus()) ? FG_DARK : FG_LIGHT;

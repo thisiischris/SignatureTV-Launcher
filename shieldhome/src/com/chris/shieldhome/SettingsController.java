@@ -58,7 +58,7 @@ class SettingsController {
         @Override protected void onDraw(Canvas c){
             float w=getWidth(), h=getHeight(); boolean fo=isFocused();
             int alpha=c.saveLayerAlpha(0, 0, w, h, sub && !fo?Math.round(255*LauncherSettings.SUB_ALPHA):255);
-            if (fo){ pt.setColor(Color.argb(240,255,255,255)); c.drawRoundRect(0,0,w,h,h/2,h/2,pt); }
+            if (fo) drawFocus(c, w, h);
             pt.setColor(fo?FG_FOCUS:Color.WHITE); pt.setTextSize(a.p(LABEL));
             float left=a.p(PAD);
             if (leading!=null){ int d=a.p(26); drawLeading(c,left,(h-d)/2f,d); left+=a.p(34); }
@@ -66,6 +66,8 @@ class SettingsController {
             value(c, w, h, fo);
             c.restoreToCount(alpha);
         }
+        /** Focused row pill: white, or lightly tinted by the accent (Theme.rowFocus). */
+        void drawFocus(Canvas c, float w, float h){ pt.setColor(a.theme.rowFocus()); c.drawRoundRect(0,0,w,h,h/2,h/2,pt); }
         float baseline(float h){ Paint.FontMetrics fm=pt.getFontMetrics(); return h/2-(fm.ascent+fm.descent)/2; }
         void drawSwitch(Canvas c, float w, float h, boolean on, boolean fo){
             float sw=a.p(SW_W), sh=a.p(SW_H), sx=w-a.p(PAD)-sw, sy=(h-sh)/2;
@@ -74,13 +76,14 @@ class SettingsController {
             float kr=sh/2-a.p(2), kx=on?sx+sw-sh/2:sx+sh/2;
             pt.setColor(Color.WHITE); c.drawCircle(kx, sy+sh/2, kr, pt);
         }
-        void drawRight(Canvas c, float w, float h, boolean fo, String s){ pt.setColor(fo?FG_FOCUS:VALUE); c.drawText(s, w-a.p(PAD)-pt.measureText(s), baseline(h), pt); }
+        /** Right-aligned value text; returns its left edge. */
+        float drawRight(Canvas c, float w, float h, boolean fo, String s){ pt.setColor(fo?FG_FOCUS:VALUE); float x=w-a.p(PAD)-pt.measureText(s); c.drawText(s, x, baseline(h), pt); return x; }
         /** Value text ellipsized to VALUE_MAX of the row. */
         String fit(String s, float w){ return android.text.TextUtils.ellipsize(s, pt, w*VALUE_MAX, android.text.TextUtils.TruncateAt.END).toString(); }
         /** Choice value; focused rows add ‹ › to hint Left/Right. */
-        void drawChoice(Canvas c, float w, float h, boolean fo, String s){
+        float drawChoice(Canvas c, float w, float h, boolean fo, String s){
             String v=fit(s, w);
-            drawRight(c, w, h, fo, fo?PREV+v+NEXT:v);
+            return drawRight(c, w, h, fo, fo?PREV+v+NEXT:v);
         }
     }
 

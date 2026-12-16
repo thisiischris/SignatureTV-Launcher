@@ -30,9 +30,11 @@ class LauncherSettings {
     static final long SLIDE_MS=240;
     static final long PAGE_MS=200;
     static final android.view.animation.Interpolator SLIDE_EASE=new android.view.animation.PathInterpolator(0.2f,0f,0f,1f);
-    static final int HEADER_TITLE_COLOR=Color.rgb(245,245,250), HEADER_SUBTITLE_COLOR=Color.argb(165,225,225,238), HEADER_TOP=Color.argb(232,21,20,29), HEADER_BOTTOM=Color.argb(232,36,34,47);
-    static final int FILL=Color.argb(232,36,34,47), SUB_FILL=Color.argb(248,36,34,47);
+    static final int HEADER_TITLE_COLOR=Color.rgb(245,245,250), HEADER_SUBTITLE_COLOR=Color.argb(165,225,225,238);
     static final int SUMMARY_COLOR=Color.argb(155,225,225,238);
+    /** Accent row: swatch dot before the value; the thin edge keeps the White dot visible on the focused (white) row. */
+    static final float ACCENT_DOT_R=3.5f, ACCENT_DOT_GAP=7f;
+    static final int ACCENT_DOT_EDGE=Color.argb(60,22,22,30);
     /** Marks the current choice in the source picker. */
     static final String CHECK="✓";
     static final String CREDIT="Weather data from MET Norway";
@@ -43,6 +45,7 @@ class LauncherSettings {
     final MainActivity a; final List<Item> items=new ArrayList<>(), subRows=new ArrayList<>();
     final List<Page> pages=new ArrayList<>();
     FrameLayout screen, pageHost; ScrollView page; boolean open;
+    SettingsPanel panel; GradientDrawable panelBg;
     Page currentPage, topPage; TextView subtitle;
     /** Open sub-dialog (source picker or rename field) shown in place of the list, the row that opened it, and the rename field; null when none. */
     LinearLayout sub; Item subFrom; EditText field;
@@ -70,10 +73,10 @@ class LauncherSettings {
 
     void build(){
         screen=new FrameLayout(a); screen.setBackgroundColor(Color.TRANSPARENT); screen.setVisibility(View.GONE);
-        SettingsPanel panel=new SettingsPanel(a); panel.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable panelBg=new GradientDrawable(); panelBg.setColor(FILL);
+        panel=new SettingsPanel(a); panel.setOrientation(LinearLayout.VERTICAL);
+        panelBg=new GradientDrawable();
         float radius=a.p(SettingsController.PANEL_R); panelBg.setCornerRadii(new float[]{0,0,radius,radius,radius,radius,0,0});
-        panel.setBackground(panelBg);
+        panel.setBackground(panelBg); applyTheme();
         addHeader(panel);
         pageHost=new FrameLayout(a); pageHost.setClipChildren(true); pageHost.setClipToPadding(true);
         panel.addView(pageHost, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -82,15 +85,16 @@ class LauncherSettings {
         a.root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
     }
     void buildPages(){
-        Page general=new Page("General"), pills=new Page("Home Tabs"), wallpaper=new Page("Wallpaper"), about=new Page("About");
+        Page general=new Page("General"), appearance=new Page("Appearance"), pills=new Page("Home Tabs"), wallpaper=new Page("Wallpaper"), about=new Page("About");
         general.rows.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
         general.rows.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         general.rows.add(new Flag("Show weather", PREF_WX, true, null, null));
         general.rows.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
+        appearance.rows.add(new Cycle("Theme", Theme.PREF_THEME, Theme.THEMES)); appearance.rows.add(new AccentCycle());
         for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); pills.rows.add(t); for(Item s:new Item[]{new Name(i),new App(i)}){s.sub=true;t.subs.add(s);pills.rows.add(s);} }
         wallpaper.rows.add(new MenuFlag("Featured", SettingsController.PREF_HERO)); wallpaper.rows.add(new MenuFlag("Wallpaper", SettingsController.PREF_WALL));
         Page top=new Page(null); topPage=top;
-        for(Page p:new Page[]{general,pills,wallpaper,about}){ pages.add(p); top.rows.add(new CategoryRow(p)); }
+        for(Page p:new Page[]{general,appearance,pills,wallpaper,about}){ pages.add(p); top.rows.add(new CategoryRow(p)); }
         Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
         top.rows.add(androidSettings);
         about.content.addView(aboutText("Signature TV", HEADER_TITLE, HEADER_TITLE_COLOR), new LinearLayout.LayoutParams(-1,a.p(42)));
@@ -128,8 +132,12 @@ class LauncherSettings {
             setOutlineProvider(new android.view.ViewOutlineProvider(){ @Override public void getOutline(View v, Outline o){ float r=a.p(SettingsController.PANEL_R); o.setRoundRect(-(int)Math.ceil(r),0,v.getWidth()+(int)Math.ceil(r),v.getHeight(),r); } });
             setClipToOutline(true);
         }
-        @Override protected void onDraw(Canvas c){ super.onDraw(c); float h=a.p(HEADER_H); gradientPaint.setShader(new LinearGradient(0,0,0,h,HEADER_TOP,HEADER_BOTTOM,Shader.TileMode.CLAMP)); c.drawRect(0,0,getWidth(),h,gradientPaint); gradientPaint.setShader(null); }
+        /** Header gradient in the current theme's colours; built here, not per draw. */
+        void shade(){ gradientPaint.setShader(new LinearGradient(0,0,0,a.p(HEADER_H),a.theme.headerTop(),a.theme.headerBottom(),Shader.TileMode.CLAMP)); invalidate(); }
+        @Override protected void onDraw(Canvas c){ super.onDraw(c); c.drawRect(0,0,getWidth(),a.p(HEADER_H),gradientPaint); }
     }
+    /** Panel body and header follow the theme (Theme.load ran before this). */
+    void applyTheme(){ panelBg.setColor(a.theme.panelFill()); panel.shade(); }
     void addTopRow(LinearLayout into,Item r){ LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.p(CATEGORY_H)); if(into.getChildCount()>0)lp.topMargin=a.p(SettingsController.ROW_GAP); into.addView(r,lp); }
     void refreshMenuFlags(){ for(Item it:items) if(it instanceof MenuFlag) it.invalidate(); refreshSummaries(); }
     class Page {
@@ -138,6 +146,7 @@ class LauncherSettings {
     }
     String summary(Page p){
         if("General".equals(p.title)) return (clock24()?"24-hour":"12-hour")+" · "+(flag(PREF_TEMP_C,false)?"°C":"°F")+" · Weather "+(weatherOn()?"on":"off");
+        if("Appearance".equals(p.title)){ List<String> v=new ArrayList<>(); for(Item it:p.rows)v.add(((Cycle)it).current()); return join(v); }
         if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<3;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
         if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?"Wallpaper":"Off";
         android.content.pm.PackageInfo info=null; try{info=a.pm.getPackageInfo(a.getPackageName(),0);}catch(Exception ignored){} return info==null?"Version unavailable":"Version "+info.versionName+" ("+info.versionCode+")";
@@ -160,7 +169,7 @@ class LauncherSettings {
     LinearLayout panel(String title){
         LinearLayout p=new LinearLayout(a); p.setOrientation(LinearLayout.VERTICAL);
         int pd=a.p(SettingsController.PANEL_PAD); p.setPadding(pd, 0, pd, pd);
-        GradientDrawable bg=new GradientDrawable(); bg.setColor(SUB_FILL); bg.setCornerRadius(a.p(SettingsController.PANEL_R)); bg.setStroke(1, SettingsController.PANEL_EDGE);
+        GradientDrawable bg=new GradientDrawable(); bg.setColor(a.theme.subFill()); bg.setCornerRadius(a.p(SettingsController.PANEL_R)); bg.setStroke(1, SettingsController.PANEL_EDGE);
         p.setBackground(bg);
         TextView t=a.text(title, TITLE, Color.WHITE, "sans-serif"); t.setGravity(Gravity.CENTER);
         p.addView(t, new LinearLayout.LayoutParams(-1, a.p(TITLE_H)));
@@ -285,7 +294,7 @@ class LauncherSettings {
         @Override void act(int k){if(ok(k)){target.opener=this;showPage(target,false);}}
         @Override void value(Canvas c,float w,float h,boolean fo){ }
         @Override protected void onDraw(Canvas c){
-            float w=getWidth(),h=getHeight();boolean fo=isFocused(); if(fo){pt.setColor(Color.argb(240,255,255,255));c.drawRoundRect(0,0,w,h,h/2,h/2,pt);}
+            float w=getWidth(),h=getHeight();boolean fo=isFocused(); if(fo)drawFocus(c,w,h);
             pt.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));pt.setTextSize(a.p(SettingsController.Row.LABEL));pt.setColor(fo?SettingsController.Row.FG_FOCUS:Color.WHITE);
             float left=a.p(SettingsController.Row.PAD);
             // Centre the two-line block: title baseline, then the summary below it.
@@ -317,6 +326,25 @@ class LauncherSettings {
         Flag(String label, String key, boolean def, String off, String on){ super(label); this.key=key; this.def=def; this.off=off; this.on=on; }
         @Override void act(int k){ a.prefs().edit().putBoolean(key, !flag(key, def)).apply(); invalidate(); applyLive(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ boolean v=flag(key, def); if (off==null) drawSwitch(c, w, h, v, fo); else drawChoice(c, w, h, fo, v?on:off); }
+    }
+    /** Multi-value setting stored as an int index into labels: Right/Centre step forward, Left steps back, wrapping; the value shows the current label. */
+    class Cycle extends Item {
+        final String key; final String[] labels;
+        Cycle(String label, String key, String[] labels){ super(label); this.key=key; this.labels=labels; }
+        /** Saved index; missing or out of range = 0 (the default). */
+        int index(){ return Theme.index(a.prefs().getInt(key, 0), labels.length); }
+        String current(){ return labels[index()]; }
+        @Override void act(int k){ int n=labels.length; a.prefs().edit().putInt(key, (index()+(k==KeyEvent.KEYCODE_DPAD_LEFT?n-1:1))%n).apply(); invalidate(); applyLive(); }
+        @Override void value(Canvas c, float w, float h, boolean fo){ drawChoice(c, w, h, fo, current()); }
+    }
+    /** Accent: the choice plus a small swatch dot before it. */
+    class AccentCycle extends Cycle {
+        AccentCycle(){ super("Accent", Theme.PREF_ACCENT, Theme.ACCENTS); }
+        @Override void value(Canvas c, float w, float h, boolean fo){
+            float r=a.p(ACCENT_DOT_R), cx=drawChoice(c, w, h, fo, current())-a.p(ACCENT_DOT_GAP)-r;
+            pt.setColor(Theme.ACCENT_RGB[index()]); c.drawCircle(cx, h/2, r, pt);
+            if (fo){ pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(1); pt.setColor(ACCENT_DOT_EDGE); c.drawCircle(cx, h/2, r, pt); pt.setStyle(Paint.Style.FILL); }
+        }
     }
     /** Pill row that opens a sub-dialog on Centre; its value carries a › hint. */
     abstract class Link extends Item {

@@ -51,7 +51,7 @@ class HeroDots extends View {
             if (n<=1) return;
             float d=activity.p(DOT_D), gap=activity.p(DOT_GAP), hh=getHeight(), rr=hh/2, x=(getWidth()-rowW())/2f, cy=hh/2f, r=d/2;
             Paint pt=dotsPaint;
-            pt.setColor(Color.argb(PILL_FILL_A,60,58,75));
+            pt.setColor(Theme.alpha(PILL_FILL_A,activity.theme.surfaceRgb()));
             c.drawRoundRect(0,0,getWidth(),hh,rr,rr,pt);
             for (int i=0;i<n;i++){
                 float w=dotW(i);

@@ -9,11 +9,15 @@ class HomeLayout {
     final MainActivity a;
     /** Status pill (weather · time): same 28u height as the top-bar pills; STATUS_MIN_W holds the time before the first label measure. */
     static final float STATUS_H=28, STATUS_MIN_W=88;
+    /** v117: theme tint layered over the plain background (R.drawable.bg), behind all content; transparent for Signature. */
+    final ColorDrawable bgTint=new ColorDrawable(Color.TRANSPARENT);
+    GradientDrawable fieldBg;
     HomeLayout(MainActivity a) { this.a = a; }
+    void applyTheme(){ bgTint.setColor(a.theme.bgTint()); fieldBg.setColor(a.theme.surfaceFocus()); }
     void place(View v, float x, float y, float w, float hh){ FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w<0?-2:a.p(w), hh<0?-2:a.p(hh)); lp.leftMargin=a.p(x); lp.topMargin=a.p(y); a.root.addView(v, lp); }
     void build() {
         a.root = new FrameLayout(a);
-        a.root.setBackgroundResource(R.drawable.bg);
+        a.root.setBackground(new LayerDrawable(new Drawable[]{a.getDrawable(R.drawable.bg), bgTint}));
         a.root.setClipChildren(false);
 
         // v83: weather + time share one pill ("icon temp · time"), width wraps the label via setPill
@@ -60,10 +64,10 @@ class HomeLayout {
         a.searchField.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         a.searchField.setMinHeight(0); a.searchField.setMinimumHeight(0);
         a.searchField.setFocusableInTouchMode(true);
-        GradientDrawable fieldBg=new GradientDrawable();
+        fieldBg=new GradientDrawable();
         fieldBg.setCornerRadius(a.p(14));
-        fieldBg.setColor(Color.argb(185,102,100,119));
         fieldBg.setStroke(1, Color.argb(40,255,255,255));
+        applyTheme();
         a.searchField.setBackground(fieldBg);
         a.searchField.setVisibility(View.GONE);
         a.searchField.setOnEditorActionListener((v,id,ev)->{

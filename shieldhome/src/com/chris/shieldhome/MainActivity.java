@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
         prefs().edit().remove("heromode").remove("featured").apply(); // v9: card mode removed
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         DisplayMetricsHolder();
+        theme.load(prefs());
         kickData(false);
         layout.build();
         wallpaper.build();
@@ -147,7 +148,10 @@ public class MainActivity extends Activity {
     static final String STATUS_SEP="  \u00B7  ";
     void setStatus(){ setPill(statusPill, wxLabel.isEmpty() || !launcher.weatherOn()?timeLabel:wxLabel+STATUS_SEP+timeLabel); }
     /** v104: Launcher settings closed: re-apply the status pill and the tab bar. */
-    void applyLauncher(){ showTime(); showWeather(); applyTabs(); refreshCards(); if(homeGrid!=null) for(int i=0;i<homeGrid.getChildCount();i++) if(homeGrid.getChildAt(i) instanceof GlowFrame) ((GlowFrame)homeGrid.getChildAt(i)).updateHighlight(); }
+    void applyLauncher(){ showTime(); showWeather(); applyTabs(); refreshCards(); if(homeGrid!=null) for(int i=0;i<homeGrid.getChildCount();i++) if(homeGrid.getChildAt(i) instanceof GlowFrame) ((GlowFrame)homeGrid.getChildAt(i)).updateHighlight(); if (theme.load(prefs())) applyTheme(); }
+    /** v117: theme/accent changed: recolour the background tint, search field and settings panel, then redraw every view (they read Theme while drawing). */
+    void applyTheme(){ layout.applyTheme(); launcher.applyTheme(); invalidateTree(root); }
+    static void invalidateTree(View v){ v.invalidate(); if (v instanceof ViewGroup) for (int i=0;i<((ViewGroup)v).getChildCount();i++) invalidateTree(((ViewGroup)v).getChildAt(i)); }
     int pillTextW(PillView v, String s){
         boolean cta=v==heroBtn; Paint pt=new Paint(); pt.setTextSize(p(cta?14:12)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         float extra=cta?p(39):p(24);
@@ -361,7 +365,7 @@ public class MainActivity extends Activity {
 
     // ---------- v6: quick settings, featured toggle, dimmer, weather ----------
     PillView searchV, speakV, typeV; LinearLayout searchSplit; EditText searchField; TextView heroLabel;
-    SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher;
+    SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher; final Theme theme=new Theme();
     PillView gear, topSettings, dimBar, heroBtn, statusPill; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim, settingsReturnView; HeroDots heroDots;
     float dimFill;
     int dimPct(){ return searchDim.dimPct(); }
