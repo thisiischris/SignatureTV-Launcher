@@ -77,7 +77,7 @@ cd "$SRC"
 rm -rf out && mkdir -p out/cls out/dex
 
 tool aapt2 compile --dir res -o out/res.zip
-tool aapt2 link -o out/base.apk -I "$P" --manifest AndroidManifest.xml out/res.zip --java out/gen
+tool aapt2 link -o out/base.apk -I "$P" --manifest AndroidManifest.xml out/res.zip --java out/gen --custom-package com.chris.shieldhome
 
 # Compile; hide javac's obsolete-target noise but still fail on real errors.
 if ! javac -g:none -source 8 -target 8 -nowarn -cp "$P" -d out/cls $(find src out/gen -name '*.java') > out/javac.log 2>&1; then

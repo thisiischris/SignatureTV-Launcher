@@ -3,12 +3,21 @@ package com.chris.shieldhome;
 import android.content.ComponentName;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
+import android.graphics.BitmapShader;
+import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.TextureView;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
@@ -30,7 +39,9 @@ class FolderController {
     static final int CELL_FILL=Color.argb(26,255,255,255);
     /** Open folder: up to COLS tiles per row, MAX_ROWS rows visible before it scrolls; PAD (units) leaves room for the focus scale and halo. */
     static final int COLS=4, MAX_ROWS=3;
-    static final float PANEL_W=880f, PANEL_H=506f, PANEL_CORNER=22f, GRID_PAD=40f, GRID_HG=36f, GRID_VG=32f, TITLE=22f, TITLE_H=58f, FOCUS_MARGIN=24f, OPEN_SCALE=0.92f;
+    static final float PANEL_W=880f, PANEL_H=506f, PANEL_CORNER=40f, GRID_PAD=40f, GRID_HG=36f, GRID_VG=32f, TITLE=22f, TITLE_H=58f, FOCUS_MARGIN=24f, OPEN_SCALE=0.92f;
+    static final int GLASS_SCALE=8, GLASS_BLUR_R=3, GLASS_BLUR_PASSES=3, GLASS_TINT_A=150, GLASS_SHEEN_A=20, GLASS_TITLE=Color.argb(225,255,255,255);
+    static final float GLASS_SHEEN_H=0.42f;
     static final long OPEN_MS=200, CLOSE_MS=140;
     final MainActivity a;
     /** Installed apps of each shown folder (id -> apps, folder_ids order), refreshed by entries(). */
@@ -41,6 +52,72 @@ class FolderController {
         final int margin;
         FolderScroll(MainActivity a, int margin){ super(a); this.margin=margin; }
         @Override protected int computeScrollDeltaToGetChildRectOnScreen(Rect r){ r.top-=margin; r.bottom+=margin; return super.computeScrollDeltaToGetChildRectOnScreen(r); }
+    }
+    /** Frosted-glass open-folder panel: the content behind it, captured once per open at 1/GLASS_SCALE and blurred, under a pill-surface tint and a faint top sheen; no edge. */
+    static class GlassPanel extends LinearLayout {
+        final MainActivity a; final float radius;
+        final Paint glassPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG|Paint.DITHER_FLAG), tintPaint=new Paint(Paint.ANTI_ALIAS_FLAG), sheenPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF bounds=new RectF(), tmp=new RectF();
+        final Matrix glassMatrix=new Matrix();
+        Bitmap glass; boolean released;
+        GlassPanel(MainActivity a){ super(a); this.a=a; radius=a.p(PANEL_CORNER); setWillNotDraw(false); tintPaint.setColor(Theme.alpha(GLASS_TINT_A,a.theme.surfaceRgb())); }
+        /** Draws the root (background, wallpaper video/photo and the views over it, minus the overlay) into a small bitmap, blurred; falls back to the tint alone. */
+        void capture(View skip){
+            Bitmap small=null, frame=null;
+            try {
+                int pw=getWidth(), ph=getHeight(); if (pw<=0 || ph<=0 || released) return;
+                int w=Math.max(1,pw/GLASS_SCALE), h=Math.max(1,ph/GLASS_SCALE);
+                small=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888); Canvas c=new Canvas(small);
+                c.scale((float)w/pw,(float)h/ph); c.translate(-(getLeft()+((View)getParent()).getLeft()),-(getTop()+((View)getParent()).getTop()));
+                Drawable bg=a.root.getBackground(); if (bg!=null){ bg.setBounds(0,0,a.root.getWidth(),a.root.getHeight()); bg.draw(c); }
+                for (int i=0;i<a.root.getChildCount();i++){
+                    View v=a.root.getChildAt(i); if (v==skip||v.getVisibility()!=View.VISIBLE||v.getAlpha()<=0f) continue;
+                    c.save(); c.translate(v.getLeft(),v.getTop()); c.concat(v.getMatrix());
+                    if (v.getAlpha()<1f) c.saveLayerAlpha(0,0,v.getWidth(),v.getHeight(),Math.round(v.getAlpha()*255));
+                    if (v==a.wallpaper.view){ frame=((TextureView)v).getBitmap(Math.max(1,v.getWidth()/GLASS_SCALE),Math.max(1,v.getHeight()/GLASS_SCALE)); if (frame!=null){ tmp.set(0,0,v.getWidth(),v.getHeight()); c.drawBitmap(frame,null,tmp,glassPaint); frame.recycle(); frame=null; } }
+                    else v.draw(c);
+                    if (v.getAlpha()<1f) c.restore();
+                    c.restore();
+                }
+                for (int i=0;i<GLASS_BLUR_PASSES;i++) boxBlur(small,GLASS_BLUR_R);
+                glassPaint.setShader(new BitmapShader(small,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP));
+                glassMatrix.setScale((float)pw/w,(float)ph/h); glassPaint.getShader().setLocalMatrix(glassMatrix);
+                glass=small; small=null;
+            } catch (Exception|OutOfMemoryError ignored){
+            } finally {
+                if (small!=null) small.recycle();
+                if (frame!=null) frame.recycle();
+            }
+            invalidate();
+        }
+        /** One box-blur pass (radius r) over the bitmap, horizontal then vertical, edge pixels clamped. */
+        static void boxBlur(Bitmap b, int r){
+            int w=b.getWidth(), h=b.getHeight(), n=2*r+1; int[] src=new int[w*h], dst=new int[w*h]; b.getPixels(src,0,w,0,0,w,h);
+            for (int pass=0;pass<2;pass++){
+                int lines=pass==0?h:w, len=pass==0?w:h, step=pass==0?1:w;
+                for (int l=0;l<lines;l++){
+                    int base=pass==0?l*w:l;
+                    int sa=0, sr=0, sg=0, sb=0;
+                    for (int k=-r;k<=r;k++){ int p=src[base+Math.max(0,Math.min(len-1,k))*step]; sa+=p>>>24; sr+=(p>>16)&255; sg+=(p>>8)&255; sb+=p&255; }
+                    for (int i=0;i<len;i++){
+                        dst[base+i*step]=(sa/n)<<24|(sr/n)<<16|(sg/n)<<8|sb/n;
+                        int o=src[base+Math.max(0,i-r)*step], in=src[base+Math.min(len-1,i+r+1)*step];
+                        sa+=(in>>>24)-(o>>>24); sr+=((in>>16)&255)-((o>>16)&255); sg+=((in>>8)&255)-((o>>8)&255); sb+=(in&255)-(o&255);
+                    }
+                }
+                int[] t=src; src=dst; dst=t;
+            }
+            b.setPixels(src,0,w,0,0,w,h);
+        }
+        void release(){ released=true; glassPaint.setShader(null); if (glass!=null){ glass.recycle(); glass=null; } }
+        @Override protected void onDraw(Canvas c){
+            float w=getWidth(), h=getHeight(); bounds.set(0,0,w,h);
+            if (glass!=null) c.drawRoundRect(bounds,radius,radius,glassPaint);
+            c.drawRoundRect(bounds,radius,radius,tintPaint);
+            c.drawRoundRect(bounds,radius,radius,sheenPaint);
+            super.onDraw(c);
+        }
+        @Override protected void onSizeChanged(int w,int h,int ow,int oh){ super.onSizeChanged(w,h,ow,oh); sheenPaint.setShader(new LinearGradient(0,0,0,Math.max(1,h*GLASS_SHEEN_H),Color.argb(GLASS_SHEEN_A,255,255,255),Color.TRANSPARENT,Shader.TileMode.CLAMP)); }
     }
     FolderController(MainActivity a){ this.a=a; }
 
@@ -209,10 +286,9 @@ class FolderController {
         a.focus.remember();
         openId=id;
         overlay=new FrameLayout(a); overlay.setBackgroundColor(AppGridController.DIM);
-        LinearLayout panel=new LinearLayout(a); panel.setOrientation(LinearLayout.VERTICAL); panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        GlassPanel panel=new GlassPanel(a); panel.setOrientation(LinearLayout.VERTICAL); panel.setGravity(Gravity.CENTER_HORIZONTAL);
         panel.setClipChildren(false); panel.setClipToPadding(false);
-        GradientDrawable bg=new GradientDrawable(); bg.setColor(a.theme.panelFill()); bg.setCornerRadius(a.p(PANEL_CORNER)); bg.setStroke(Math.max(1,a.p(1)), AppGridController.MENU_EDGE); panel.setBackground(bg); panel.setElevation(a.p(18));
-        title=a.text("", TITLE, Color.WHITE, "sans-serif"); title.setGravity(Gravity.CENTER); title.setSingleLine(); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title=a.text("", TITLE, GLASS_TITLE, "sans-serif"); title.setGravity(Gravity.CENTER); title.setSingleLine(); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         panel.addView(title, new LinearLayout.LayoutParams(-1, a.p(TITLE_H)));
         scroll=new FolderScroll(a, a.p(FOCUS_MARGIN)); scroll.setVerticalScrollBarEnabled(false); scroll.setClipToPadding(false); scroll.setClipChildren(true);
         appGrid=new GridLayout(a); appGrid.setClipChildren(false); appGrid.setClipToPadding(false);
@@ -222,6 +298,7 @@ class FolderController {
         overlay.setClipChildren(false); overlay.setClipToPadding(false);
         overlay.addView(panel, new FrameLayout.LayoutParams(a.p(PANEL_W), a.p(PANEL_H), Gravity.CENTER));
         a.root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        panel.post(new Runnable(){ public void run(){ if (overlay==null || panel.getParent()==null) return; if (panel.getWidth()<=0){ panel.post(this); return; } panel.capture(overlay); } });
         a.grid.lockBehind();
         fill(0);
         overlay.setAlpha(0f); panel.setScaleX(OPEN_SCALE); panel.setScaleY(OPEN_SCALE);
@@ -267,7 +344,7 @@ class FolderController {
         a.grid.lockBehind();
         o.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         o.animate().cancel();
-        o.animate().alpha(0f).setDuration(CLOSE_MS).setInterpolator(a.dragIp).withEndAction(()->{ if (o.getParent()!=null) a.root.removeView(o); }).start();
+        o.animate().alpha(0f).setDuration(CLOSE_MS).setInterpolator(a.dragIp).withEndAction(()->{ if (o.getParent()!=null) a.root.removeView(o); View p=o.getChildAt(0); if(p instanceof GlassPanel)((GlassPanel)p).release(); }).start();
         a.focus.restore();
     }
 }
