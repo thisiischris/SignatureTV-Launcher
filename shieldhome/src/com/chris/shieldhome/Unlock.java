@@ -24,7 +24,8 @@ class Unlock implements PurchasesUpdatedListener {
     Runnable retry;
 
     Unlock(MainActivity a){
-        this.a=a; prefs=a.getSharedPreferences(PREFS,Context.MODE_PRIVATE); entitled=prefs.getBoolean(PREF_ON,false);
+        this.a=a; prefs=a.getSharedPreferences(PREFS,Context.MODE_PRIVATE); entitled=BuildFlags.DEV||prefs.getBoolean(PREF_ON,false);
+        if(BuildFlags.DEV)return; // dev builds: unlock owned, no Play Billing connection
         client=BillingClient.newBuilder(a).setListener(this).enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).build();
     }
     boolean on(){ return entitled; }
