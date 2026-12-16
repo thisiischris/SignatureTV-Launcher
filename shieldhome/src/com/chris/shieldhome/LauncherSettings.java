@@ -59,6 +59,8 @@ class LauncherSettings {
     LinearLayout sub; Item subFrom; EditText field;
     /** PIN rows: Set PIN shows while there is no PIN, pinRows (Change/Remove PIN, the two locks, the note) once one is set. */
     Item setPin, changePin; final List<View> pinRows=new ArrayList<>();
+    /** v121 About rows: Centre opens the file picker (Backup), the value shows the last result. */
+    Item backupRow, restoreRow;
     LauncherSettings(MainActivity a){ this.a=a; }
 
     boolean flag(String key, boolean def){ return a.prefs().getBoolean(key, def); }
@@ -118,17 +120,19 @@ class LauncherSettings {
         for(Page p:new Page[]{general,appearance,pills,wallpaper,privacy,about}){ pages.add(p); top.rows.add(new CategoryRow(p)); }
         Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
         top.rows.add(androidSettings);
+        backupRow=new Link("Backup"){ @Override String text(){ return a.backup.exportStatus; } @Override void open(){ a.backup.export(); } };
+        restoreRow=new Link("Restore"){ @Override String text(){ return a.backup.importStatus; } @Override void open(){ a.backup.restore(); } };
+        about.rows.addAll(Arrays.asList(backupRow, restoreRow));
         about.content.addView(aboutText("Signature TV", HEADER_TITLE, HEADER_TITLE_COLOR), new LinearLayout.LayoutParams(-1,a.p(42)));
-        android.content.pm.PackageInfo info=null;
-        try { info=a.pm.getPackageInfo(a.getPackageName(),0); } catch(Exception ignored){}
+        android.content.pm.PackageInfo info=packageInfo();
         String version=info==null?"":versionLabel(info);
         about.content.addView(aboutText(version, TITLE, SUMMARY_COLOR), new LinearLayout.LayoutParams(-1,a.p(30)));
-        addNote(about.content, CREDIT, a.p(CREDIT_H));
         for(Page p:pages){ p.view=scroll(p.content); p.view.setVisibility(View.GONE); pageHost.addView(p.view,new FrameLayout.LayoutParams(-1,-1)); }
         top.view=scroll(top.content); pageHost.addView(top.view,new FrameLayout.LayoutParams(-1,-1));
         currentPage=top; page=top.view; page.setVisibility(View.VISIBLE);
         for(Page p:pages)for(Item it:p.rows){items.add(it);if(!(it instanceof CategoryRow))addRow(p.content,it,it.sub);}
         pinRows.add(addNote(privacy.content, PIN_NOTE, -2));
+        addNote(about.content, CREDIT, a.p(CREDIT_H));
         for(Item it:top.rows){items.add(it);addTopRow(top.content,it);}
         syncSubs();
     }
@@ -180,8 +184,10 @@ class LauncherSettings {
         if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<3;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
         if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?"Wallpaper":"Off";
         if(PRIVACY.equals(p.title)) return a.folders.apps(true).size()+" hidden · PIN "+(a.pin.isSet()?"on":"off");
-        android.content.pm.PackageInfo info=null; try{info=a.pm.getPackageInfo(a.getPackageName(),0);}catch(Exception ignored){} return info==null?"Version unavailable":"Version "+info.versionName+" ("+info.versionCode+")";
+        android.content.pm.PackageInfo info=packageInfo(); return info==null?"Version unavailable":versionLabel(info);
     }
+    /** This app's package info (versionName/versionCode from the manifest), or null. */
+    android.content.pm.PackageInfo packageInfo(){ try{ return a.pm.getPackageInfo(a.getPackageName(),0); }catch(Exception e){ return null; } }
     String versionLabel(android.content.pm.PackageInfo info){ return "Version "+info.versionName+" ("+info.versionCode+")"; }
     String join(List<String> values){ StringBuilder b=new StringBuilder(); for(String v:values){if(b.length()>0)b.append(" · ");b.append(v);}return b.toString(); }
     void refreshSummaries(){ for(Item it:topPage.rows)if(it instanceof CategoryRow)it.invalidate(); }
@@ -227,16 +233,18 @@ class LauncherSettings {
     void show(){ if (!open) a.pin.gate(PinLock.PREF_LOCK_SETTINGS, this::reveal); }
     void reveal(){
         open=true;
-        for(int i=0;i<3;i++) refreshPillSrc(i);
+        reload();
         screen.animate().cancel(); screen.setAlpha(1f); screen.setTranslationX(-a.p(W)); screen.setVisibility(View.VISIBLE); screen.bringToFront();
         screen.animate().translationX(0).setDuration(SLIDE_MS).setInterpolator(SLIDE_EASE).start();
-        for (Item it: items) it.invalidate(); // pill sources may have changed with installs/uninstalls
-        syncSubs();
         for(Page p:pages){p.view.animate().cancel();p.view.setTranslationX(0);p.view.setVisibility(View.GONE);}
         topPage.view.animate().cancel();topPage.view.setTranslationX(0);topPage.view.setVisibility(View.VISIBLE);
         currentPage=topPage; page=topPage.view; subtitle.setText("Launcher Settings"); refreshSummaries();
         topPage.rows.get(0).requestFocus();
     }
+    /** Rows re-read their prefs: pill sources (installs/uninstalls, a restored backup), every row's value, the rows that show. */
+    void reload(){ for(int i=0;i<3;i++) refreshPillSrc(i); for (Item it: items) it.invalidate(); syncSubs(); }
+    /** A backup or restore finished (or found no picker): its row shows the result. */
+    void backupChanged(){ backupRow.invalidate(); restoreRow.invalidate(); }
     void close(){
         if (!open) return;
         open=false; a.pin.unlocked=false;

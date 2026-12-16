@@ -60,8 +60,8 @@ class FocusController {
         } catch (Exception e) {}
     }
 
-    /** The app menu or an open folder owns focus; restores wait until it closes. */
-    boolean overlayOpen() { return a.appMenu != null || a.folders.overlay != null; }
+    /** The app menu, an open folder or the settings panel (v121: also across a file picker's resume) owns focus; restores wait until it closes. */
+    boolean overlayOpen() { return a.appMenu != null || a.folders.overlay != null || a.launcher.open; }
 
     /** Posted requestFocus after layout. */
     void restore() {

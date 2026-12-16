@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
 
     FrameLayout.LayoutParams lp(int w,int h,int g,int l,int t,int r,int b){ FrameLayout.LayoutParams x=new FrameLayout.LayoutParams(w,h,g); x.setMargins(l,t,r,b); return x; }
     java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
-    ImageLoader images; FocusController focus; TvData tv; NetData net; CardsController cards; HeroController hero; SearchDimController searchDim; AppGridController grid; FolderController folders; HomeLayout layout; PinLock pin;
+    ImageLoader images; FocusController focus; TvData tv; NetData net; CardsController cards; HeroController hero; SearchDimController searchDim; AppGridController grid; FolderController folders; HomeLayout layout; PinLock pin; Backup backup;
     java.util.concurrent.Future<?> dataFut; int dataGen, heroLoadGen;
     List<String[]> appsCache, fullOrder=new ArrayList<>();
     List<Object[]> featuredCache, wnPickCache;
@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
         settings = new SettingsController(this);
         launcher = new LauncherSettings(this);
         pin = new PinLock(this);
+        backup = new Backup(this);
         wallpaper = new WallpaperController(this);
         layout = new HomeLayout(this);
         prefs().edit().remove("heromode").remove("featured").apply(); // v9: card mode removed
@@ -108,6 +109,8 @@ public class MainActivity extends Activity {
     }
     @Override protected void onPause(){ if (editMode) grid.exitEdit(); folders.close(); pin.close(); super.onPause(); focus.save(); h.removeCallbacks(this::tick); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
     @Override protected void onStop(){ super.onStop(); wallpaper.onStop(); }
+    /** v121: the file picked for a settings backup or restore (Backup). */
+    @Override protected void onActivityResult(int req, int res, Intent data){ super.onActivityResult(req, res, data); backup.onResult(req, res, data); }
     boolean heroShown(){ return heroG!=null && heroG.getVisibility()==View.VISIBLE; }
     @Override protected void onNewIntent(Intent i){ super.onNewIntent(i); focus.restoreNow(); }
     boolean editLp=false;

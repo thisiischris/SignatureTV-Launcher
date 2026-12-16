@@ -71,11 +71,17 @@ class NetData {
         return new String(body, "UTF-8");
     }
 
-    static byte[] drain(java.io.InputStream in) throws java.io.IOException {
+    static byte[] drain(java.io.InputStream in) throws java.io.IOException { return drain(in, Integer.MAX_VALUE); }
+
+    /** All bytes, or an IOException once more than max arrive (Backup reads user-picked files). */
+    static byte[] drain(java.io.InputStream in, int max) throws java.io.IOException {
         java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
         byte[] b = new byte[8192];
         int n;
-        while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+        while ((n = in.read(b)) > 0) {
+            bo.write(b, 0, n);
+            if (bo.size() > max) throw new java.io.IOException("over " + max + " bytes");
+        }
         return bo.toByteArray();
     }
 
