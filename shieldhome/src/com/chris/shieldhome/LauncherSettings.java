@@ -113,7 +113,7 @@ class LauncherSettings {
         wallpaper.rows.add(new Link("Wallpaper source"){ @Override String text(){ return a.wallpaper.currentLabel(); } @Override void open(){ wallpaperSources(this); } });
         privacy.rows.add(new Link(HIDDEN_APPS){ @Override String text(){ int n=a.folders.apps(true).size(); return n==0?NONE:String.valueOf(n); } @Override boolean locked(){return !a.unlock.on();} @Override void open(){ a.pin.gate(()->hiddenList(this)); } });
         setPin=new PinLink("Set PIN", a.pin::choose); changePin=new PinLink("Change PIN", a.pin::change);
-        Item removePin=new PinLink("Remove PIN", a.pin::remove), lockHidden=new Flag("Lock hidden apps", PinLock.PREF_LOCK_HIDDEN, false, null, null){ @Override boolean locked(){return !a.unlock.on();} };
+        Item removePin=new PinLink("Remove PIN", a.pin::remove), lockHidden=new Flag("Lock hidden apps", PinLock.PREF_LOCK_HIDDEN, false, null, null){ @Override boolean locked(){return !a.unlock.on();} @Override void act(int k){ if (flag(key, def)) a.pin.gate(()->super.act(k)); else super.act(k); } };
         privacy.rows.addAll(Arrays.asList(setPin, changePin, removePin, lockHidden));
         pinRows.addAll(Arrays.asList(changePin, removePin, lockHidden));
         Page top=new Page(null); topPage=top;
@@ -122,7 +122,7 @@ class LauncherSettings {
         Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
         top.rows.add(androidSettings);
         backupRow=new Link("Backup"){ @Override String text(){ return a.backup.exportStatus; } @Override void open(){ a.backup.export(); } };
-        restoreRow=new Link("Restore"){ @Override String text(){ return a.backup.importStatus; } @Override void open(){ a.backup.restore(); } };
+        restoreRow=new Link("Restore"){ @Override String text(){ return a.backup.importStatus; } @Override void open(){ a.pin.gate(a.backup::restore); } };
         about.rows.addAll(Arrays.asList(backupRow, restoreRow));
         about.content.addView(aboutText("Signature TV", HEADER_TITLE, HEADER_TITLE_COLOR), new LinearLayout.LayoutParams(-1,a.p(42)));
         android.content.pm.PackageInfo info=packageInfo();

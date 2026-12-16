@@ -132,6 +132,8 @@ class FolderController {
     /** Comma-separated pref as a list ("_" is a legacy blank slot). */
     List<String> list(String pref){ List<String> l=new ArrayList<>(); for (String s: a.prefs().getString(pref, "").split(",")) if (!s.isEmpty() && !s.equals("_")) l.add(s); return l; }
     String name(String id){ return a.prefs().getString(nameKey(id), NEW_NAME.trim()); }
+    /** True when a launcher entry of pkg is hidden (Play Next, Featured and What's New skip its content). */
+    boolean hiddenPkg(Object pkg){ if (!(pkg instanceof String) || !a.unlock.on()) return false; for (String k: list(PREF_HIDDEN)) if (k.startsWith(pkg+"/")) return true; return false; }
     boolean pinned(String key){ return list(PREF_PINNED).contains(key); }
     /** Installed apps that are shown (hidden=false: grid, folders, Home Tabs picker) or hidden (hidden=true: the settings list). */
     List<String[]> apps(boolean hidden){ Set<String> h=new HashSet<>(list(PREF_HIDDEN)); List<String[]> out=new ArrayList<>(); for (String[] ap: a.apps()) if ((!a.unlock.on() && !hidden) || (a.unlock.on() && h.contains(key(ap))==hidden)) out.add(ap); return out; }
@@ -216,9 +218,11 @@ class FolderController {
         m.drop(id); m.save();
         return contents.get(id).get(0)[0];
     }
+    /** Hidden list changed: re-read Play Next/Featured, and re-apply the hero so What's New drops or restores the app too. */
+    void hiddenChanged(){ a.hero.featuredBoundSig=""; a.kickData(true); }
     /** "Hide App": the grid order is fixed first (Edit) so the app keeps its place, pin and folder for when it is shown again. */
-    void hide(String appKey){ Edit m=new Edit(); List<String> h=list(PREF_HIDDEN); h.add(appKey); m.ed.putString(PREF_HIDDEN, join(h)); m.save(); }
-    void unhide(String appKey){ List<String> h=list(PREF_HIDDEN); h.remove(appKey); a.prefs().edit().putString(PREF_HIDDEN, join(h)).commit(); }
+    void hide(String appKey){ Edit m=new Edit(); List<String> h=list(PREF_HIDDEN); h.add(appKey); m.ed.putString(PREF_HIDDEN, join(h)); m.save(); hiddenChanged(); }
+    void unhide(String appKey){ List<String> h=list(PREF_HIDDEN); h.remove(appKey); a.prefs().edit().putString(PREF_HIDDEN, join(h)).commit(); hiddenChanged(); }
     /** Uninstalled package: out of every folder; a folder left empty is removed. */
     void forget(String pkg){
         Edit m=new Edit(); boolean changed=false;

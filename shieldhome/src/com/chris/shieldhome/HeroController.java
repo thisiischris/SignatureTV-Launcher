@@ -252,7 +252,7 @@ class HeroController {
             SimpleDateFormat whatsNewDayFormat=new SimpleDateFormat("EEE",Locale.US);
             SimpleDateFormat whatsNewWeekdayFormat=new SimpleDateFormat("EEEE",Locale.US);
             Date whatsNewToday=whatsNewDateFormat.parse(whatsNewDateFormat.format(new Date()));
-            for (int i=0;i<a.length();i++){ org.json.JSONObject o=a.getJSONObject(i); String pkg=o.getString("pkg"); if (!this.a.installed(pkg) || o.optString("img").isEmpty()) continue;
+            for (int i=0;i<a.length();i++){ org.json.JSONObject o=a.getJSONObject(i); String pkg=o.getString("pkg"); if (!this.a.installed(pkg) || this.a.folders.hiddenPkg(pkg) || o.optString("img").isEmpty()) continue;
                 int dd=o.optInt("dd"); String when; Date itemDate=null;
                 try { itemDate = whatsNewDateFormat.parse(o.getString("date")); long diff = Math.round((itemDate.getTime() - whatsNewToday.getTime())/86400000.0);
                     when = diff==0?"New today":diff==1?"Coming tomorrow":diff==-1?"Added yesterday":diff<0?"Added "+whatsNewDayFormat.format(itemDate):"Coming "+whatsNewWeekdayFormat.format(itemDate); } catch (Exception e){ when="New"; }

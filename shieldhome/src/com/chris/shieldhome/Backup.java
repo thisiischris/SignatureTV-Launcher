@@ -12,7 +12,7 @@ import org.json.JSONObject;
 
 /** v121: settings and home layout to and from a JSON file the user picks (Storage Access Framework, no permissions).
  *  File: {"format":1,"app":"SignatureTV","versionCode":N,"prefs":{key:{"t":"b|i|l|f|s|ss","v":value}}}; "ss" (string set) is a JSON array.
- *  Every pref is exported except caches and runtime state (SKIP_PREFIXES, SKIP_KEYS); the PIN only as its salted hash.
+ *  Every pref is exported except caches, runtime state and the PIN settings (SKIP_PREFIXES incl. pin_*, SKIP_KEYS).
  *  Restore applies the entries whose type tag and value match and ignores the rest; keys missing from the file keep their current
  *  values (nothing is reset to defaults), so an older or partial backup never wipes newer settings. File I/O runs on the pool. */
 class Backup {
@@ -23,7 +23,7 @@ class Backup {
     static final String K_FORMAT="format", K_APP="app", K_VERSION="versionCode", K_PREFS="prefs", K_TYPE="t", K_VALUE="v";
     static final String T_BOOL="b", T_INT="i", T_LONG="l", T_FLOAT="f", T_STRING="s", T_SET="ss";
     /** Caches, never exported or restored: MET forecast (met_*), weather values and the IP location cache (wx_*, incl. wx_lat, wx_lon, wx_loc_at), TVmaze (wn_*). */
-    static final String[] SKIP_PREFIXES={"met_","wx_","wn_"};
+    static final String[] SKIP_PREFIXES={"met_","wx_","wn_","pin_"}; // pin_*: the PIN hash, salt and "Lock hidden apps" never travel in a backup file
     /** Runtime state: remembered home focus (FocusController), DimService's applied level. */
     static final Set<String> SKIP_KEYS=new HashSet<>(Arrays.asList("f_sec","f_idx","f_key","f_tab","dimpct",WallpaperController.PREF_WALL_PHOTO));
     static final String SAVED="Saved", RESTORED="Restored", READ_FAILED="Couldn't read file", SAVE_FAILED="Couldn't save file", NO_PICKER="No file picker";
@@ -97,5 +97,5 @@ class Backup {
     static Set<String> strings(JSONArray arr){ Set<String> s=new HashSet<>(); for (int i=0;i<arr.length();i++){ Object x=arr.opt(i); if (!(x instanceof String)) return null; s.add((String)x); } return s; }
     /** Restored prefs on screen: Featured/Wallpaper (build() keeps them exclusive), wallpaper, dimmer, the settings rows, then grid, status, tabs and theme.
      *  The picker paused the activity, so onPause already closed any open folder or PIN entry. */
-    void showRestored(){ a.settings.build(); a.wallpaper.apply(); a.applyDim(); a.launcher.reload(); a.launcher.applyLive(); }
+    void showRestored(){ a.folders.hiddenChanged(); a.settings.build(); a.wallpaper.apply(); a.applyDim(); a.launcher.reload(); a.launcher.applyLive(); }
 }

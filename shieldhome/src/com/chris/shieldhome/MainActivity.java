@@ -125,7 +125,7 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults);
         if (requestCode==REQ_TV_LISTINGS && grantResults.length>0 && grantResults[0]==PackageManager.PERMISSION_GRANTED){ appsCache=null; kickData(true); }
     }
-    @Override protected void onPause(){ if (editMode) grid.exitEdit(); folders.close(); pin.close(); super.onPause(); focus.save(); h.removeCallbacks(this::tick); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
+    @Override protected void onPause(){ if (editMode) grid.exitEdit(); folders.close(); pin.close(); super.onPause(); focus.save(); h.removeCallbacks(tickRun); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
     @Override protected void onStop(){ super.onStop(); wallpaper.onStop(); }
     /** v121: the file picked for a settings backup or restore (Backup). */
     @Override protected void onActivityResult(int req, int res, Intent data){ super.onActivityResult(req, res, data); if(req==REQ_WALL_PHOTO){wallpaper.photoResult(res,data);if(res==RESULT_OK&&launcher.sub!=null)launcher.closeSub();} backup.onResult(req, res, data); }
@@ -167,7 +167,8 @@ public class MainActivity extends Activity {
     void collapseSearch(){ searchDim.collapseSearch(); }
 
     static final String CLOCK_12="h:mm a", CLOCK_24="H:mm", HOUR_12="h a", HOUR_24="H:mm";
-    void tick(){ showTime(); h.postDelayed(this::tick, 15000); }
+    final Runnable tickRun=this::tick;
+    void tick(){ h.removeCallbacks(tickRun); showTime(); h.postDelayed(tickRun, 15000); }
     void showTime(){ timeLabel=new SimpleDateFormat(launcher.clock24()?CLOCK_24:CLOCK_12, Locale.US).format(new Date()); setStatus(); }
     /** Weather and time in one pill, separated by a middle dot; time alone until weather arrives or when weather is off in Launcher settings. */
     static final String STATUS_SEP="  \u00B7  ";
@@ -194,7 +195,7 @@ public class MainActivity extends Activity {
     void applyLauncher(){ grid.buildHomeGrid(); if(homeGrid!=null) invalidateTree(homeGrid); if(folders.appGrid!=null) invalidateTree(folders.appGrid); layout.applyStatus(); showTime(); showWeather(); applyTabs(); refreshCards(); if (theme.load(prefs(), unlock.on())) applyTheme(); }
     /** v117: theme/accent changed: recolour the background tint, search field and settings panel, then redraw every view (they read Theme while drawing). */
     void applyTheme(){ layout.applyTheme(); launcher.applyTheme(); invalidateTree(root); }
-    void unlockChanged(){ applyLauncher(); wallpaper.apply(); if(launcher!=null)launcher.reload(); }
+    void unlockChanged(){ folders.hiddenChanged(); applyLauncher(); wallpaper.apply(); if(launcher!=null)launcher.reload(); }
     static void invalidateTree(View v){ v.invalidate(); if (v instanceof ViewGroup) for (int i=0;i<((ViewGroup)v).getChildCount();i++) invalidateTree(((ViewGroup)v).getChildAt(i)); }
     int pillTextW(PillView v, String s){
         boolean cta=v==heroBtn; Paint pt=new Paint(); pt.setTextSize(p(cta?14:v.labelSize)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
@@ -393,8 +394,9 @@ public class MainActivity extends Activity {
             Map<String,Long> nextUse=tv.queryUsage();
             List<String[]> apps=tv.queryApps();
             usage=nextUse;
-            featuredCache=tv.collectFeatured(tv.queryPreviewFeatured());
-            wnPickCache=tv.collectWatchNext();
+            List<Object[]> feat=tv.collectFeatured(tv.queryPreviewFeatured()), wn=tv.collectWatchNext();
+            if (feat!=null) feat.removeIf(o->folders.hiddenPkg(o[0])); if (wn!=null) wn.removeIf(o->folders.hiddenPkg(o[0]));
+            featuredCache=feat; wnPickCache=wn;
             appsCache=apps;
             if (postBind) h.post(()->{ if (g==dataGen) bindFromCache(); });
             return null;
@@ -442,7 +444,7 @@ public class MainActivity extends Activity {
     void weatherTick(){
         h.removeCallbacks(wxRun);
         long age = System.currentTimeMillis()-prefs().getLong("wx_at",0);
-        if (age > 30*60*1000L) net.fetchWeather();
+        if (age > 30*60*1000L && launcher.weatherOn()) net.fetchWeather();
         h.postDelayed(wxRun, Math.max(60000L, 30*60*1000L-Math.min(age,30*60*1000L)+5000));
     }
     void showWeather(){
