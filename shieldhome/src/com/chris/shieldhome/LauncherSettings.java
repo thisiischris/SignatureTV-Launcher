@@ -42,8 +42,12 @@ class LauncherSettings {
     /** Marks the current choice in the source picker. */
     static final String CHECK="✓";
     static final String CREDIT="Weather data from MET Norway";
-    static final float CREDIT_H=30f, CREDIT_TEXT=8.5f;
-    static final int CREDIT_COLOR=Color.argb(110,255,255,255);
+    /** Small grey fine print under a page's rows (the weather credit, the forgotten-PIN note): text size, gap above it, credit line height. */
+    static final float CREDIT_H=30f, NOTE_TEXT=8.5f, NOTE_GAP=12f;
+    static final int NOTE_COLOR=Color.argb(110,255,255,255);
+    /** v120 Apps & Privacy: hidden apps list (Centre on an app shows it again) and the optional PIN (PinLock). */
+    static final String PRIVACY="Apps & Privacy", HIDDEN_APPS="Hidden apps", NO_HIDDEN="No hidden apps", SHOW="Show", NONE="None";
+    static final String PIN_NOTE="Forgot the PIN? Only clearing the app's data in Android Settings removes it.";
     final String[] effectivePillSrc={SRC_LIVE,SRC_LIVE,SRC_LIVE};
     static boolean ok(int k){ return k==KeyEvent.KEYCODE_DPAD_CENTER || k==KeyEvent.KEYCODE_ENTER; }
     final MainActivity a; final List<Item> items=new ArrayList<>(), subRows=new ArrayList<>();
@@ -53,6 +57,8 @@ class LauncherSettings {
     Page currentPage, topPage; TextView subtitle;
     /** Open sub-dialog (source picker or rename field) shown in place of the list, the row that opened it, and the rename field; null when none. */
     LinearLayout sub; Item subFrom; EditText field;
+    /** PIN rows: Set PIN shows while there is no PIN, pinRows (Change/Remove PIN, the two locks, the note) once one is set. */
+    Item setPin, changePin; final List<View> pinRows=new ArrayList<>();
     LauncherSettings(MainActivity a){ this.a=a; }
 
     boolean flag(String key, boolean def){ return a.prefs().getBoolean(key, def); }
@@ -92,7 +98,7 @@ class LauncherSettings {
         a.root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
     }
     void buildPages(){
-        Page general=new Page("General"), appearance=new Page("Appearance"), pills=new Page("Home Tabs"), wallpaper=new Page("Wallpaper"), about=new Page("About");
+        Page general=new Page("General"), appearance=new Page("Appearance"), pills=new Page("Home Tabs"), wallpaper=new Page("Wallpaper"), privacy=new Page(PRIVACY), about=new Page("About");
         general.rows.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
         general.rows.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         general.rows.add(new Flag("Show weather", PREF_WX, true, null, null));
@@ -103,8 +109,13 @@ class LauncherSettings {
         appearance.rows.add(new Cycle("Theme", Theme.PREF_THEME, Theme.THEMES)); appearance.rows.add(new AccentCycle());
         for(int i=0;i<3;i++){ PillToggle t=new PillToggle(i); pills.rows.add(t); for(Item s:new Item[]{new Name(i),new App(i)}){s.sub=true;t.subs.add(s);pills.rows.add(s);} }
         wallpaper.rows.add(new MenuFlag("Featured", SettingsController.PREF_HERO)); wallpaper.rows.add(new MenuFlag("Wallpaper", SettingsController.PREF_WALL));
+        privacy.rows.add(new Link(HIDDEN_APPS){ @Override String text(){ int n=a.folders.apps(true).size(); return n==0?NONE:String.valueOf(n); } @Override void open(){ a.pin.gate(PinLock.PREF_LOCK_HIDDEN, ()->hiddenList(this)); } });
+        setPin=new PinLink("Set PIN", a.pin::choose); changePin=new PinLink("Change PIN", a.pin::change);
+        Item removePin=new PinLink("Remove PIN", a.pin::remove), lockSettings=new Flag("Lock settings", PinLock.PREF_LOCK_SETTINGS, false, null, null), lockHidden=new Flag("Lock hidden apps", PinLock.PREF_LOCK_HIDDEN, false, null, null);
+        privacy.rows.addAll(Arrays.asList(setPin, changePin, removePin, lockSettings, lockHidden));
+        pinRows.addAll(Arrays.asList(changePin, removePin, lockSettings, lockHidden));
         Page top=new Page(null); topPage=top;
-        for(Page p:new Page[]{general,appearance,pills,wallpaper,about}){ pages.add(p); top.rows.add(new CategoryRow(p)); }
+        for(Page p:new Page[]{general,appearance,pills,wallpaper,privacy,about}){ pages.add(p); top.rows.add(new CategoryRow(p)); }
         Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
         top.rows.add(androidSettings);
         about.content.addView(aboutText("Signature TV", HEADER_TITLE, HEADER_TITLE_COLOR), new LinearLayout.LayoutParams(-1,a.p(42)));
@@ -112,14 +123,19 @@ class LauncherSettings {
         try { info=a.pm.getPackageInfo(a.getPackageName(),0); } catch(Exception ignored){}
         String version=info==null?"":versionLabel(info);
         about.content.addView(aboutText(version, TITLE, SUMMARY_COLOR), new LinearLayout.LayoutParams(-1,a.p(30)));
-        TextView credit=a.text(CREDIT,CREDIT_TEXT,CREDIT_COLOR,"sans-serif"); credit.setGravity(Gravity.CENTER_VERTICAL); credit.setPadding(a.p(SettingsController.Row.PAD),0,0,0); credit.setFocusable(false);
-        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,a.p(CREDIT_H)); cp.topMargin=a.p(12); about.content.addView(credit,cp);
+        addNote(about.content, CREDIT, a.p(CREDIT_H));
         for(Page p:pages){ p.view=scroll(p.content); p.view.setVisibility(View.GONE); pageHost.addView(p.view,new FrameLayout.LayoutParams(-1,-1)); }
         top.view=scroll(top.content); pageHost.addView(top.view,new FrameLayout.LayoutParams(-1,-1));
         currentPage=top; page=top.view; page.setVisibility(View.VISIBLE);
         for(Page p:pages)for(Item it:p.rows){items.add(it);if(!(it instanceof CategoryRow))addRow(p.content,it,it.sub);}
+        pinRows.add(addNote(privacy.content, PIN_NOTE, -2));
         for(Item it:top.rows){items.add(it);addTopRow(top.content,it);}
         syncSubs();
+    }
+    /** Fine print under a page's rows, h px tall (-2 = wraps). */
+    TextView addNote(LinearLayout into, String s, int h){
+        TextView t=a.text(s,NOTE_TEXT,NOTE_COLOR,"sans-serif"); t.setGravity(Gravity.CENTER_VERTICAL); int pad=a.p(SettingsController.Row.PAD); t.setPadding(pad,0,pad,0); t.setFocusable(false);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,h); lp.topMargin=a.p(NOTE_GAP); into.addView(t,lp); return t;
     }
     TextView aboutText(String s,float size,int color){ TextView t=a.text(s,size,color,"sans-serif"); t.setGravity(Gravity.CENTER_VERTICAL); t.setPadding(a.p(SettingsController.Row.PAD),0,0,0); return t; }
     void addHeader(LinearLayout into){
@@ -163,6 +179,7 @@ class LauncherSettings {
         if("Appearance".equals(p.title)){ List<String> v=new ArrayList<>(); for(Item it:p.rows)v.add(((Cycle)it).current()); return join(v); }
         if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<3;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
         if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?"Wallpaper":"Off";
+        if(PRIVACY.equals(p.title)) return a.folders.apps(true).size()+" hidden · PIN "+(a.pin.isSet()?"on":"off");
         android.content.pm.PackageInfo info=null; try{info=a.pm.getPackageInfo(a.getPackageName(),0);}catch(Exception ignored){} return info==null?"Version unavailable":"Version "+info.versionName+" ("+info.versionCode+")";
     }
     String versionLabel(android.content.pm.PackageInfo info){ return "Version "+info.versionName+" ("+info.versionCode+")"; }
@@ -197,14 +214,18 @@ class LauncherSettings {
         if (sub){ lp.leftMargin=a.p(SUB_INDENT); r.sub=true; }
         into.addView(r, lp);
     }
-    /** Shows the Live TV Name/App rows only while its toggle is on. */
-    void syncSubs(){ for(Item it:items) if(it instanceof PillToggle){ PillToggle t=(PillToggle)it; for(Item s:t.subs)s.setVisibility(pillOn(t.index)?View.VISIBLE:View.GONE); } }
+    /** Shows the Live TV Name/App rows only while its toggle is on, and the PIN rows that apply (Set PIN, or Change/Remove and the locks). */
+    void syncSubs(){
+        for(Item it:items) if(it instanceof PillToggle){ PillToggle t=(PillToggle)it; for(Item s:t.subs)s.setVisibility(pillOn(t.index)?View.VISIBLE:View.GONE); }
+        boolean pin=a.pin.isSet(); setPin.setVisibility(pin?View.GONE:View.VISIBLE); for(View v:pinRows)v.setVisibility(pin?View.VISIBLE:View.GONE);
+    }
     /** Scrolls when taller than the screen; focusing a row scrolls it into view. */
     ScrollView scroll(View content){ ScrollView s=new ScrollView(a); s.setVerticalScrollBarEnabled(false); s.addView(content); return s; }
     FrameLayout.LayoutParams sidePanel(){ return a.lp(a.p(W), -1, Gravity.LEFT|Gravity.TOP, 0, 0, 0, 0); }
 
-    void show(){
-        if (open) return;
+    /** Opens the panel, after the PIN when "Lock settings" is on. */
+    void show(){ if (!open) a.pin.gate(PinLock.PREF_LOCK_SETTINGS, this::reveal); }
+    void reveal(){
         open=true;
         for(int i=0;i<3;i++) refreshPillSrc(i);
         screen.animate().cancel(); screen.setAlpha(1f); screen.setTranslationX(-a.p(W)); screen.setVisibility(View.VISIBLE); screen.bringToFront();
@@ -218,7 +239,7 @@ class LauncherSettings {
     }
     void close(){
         if (!open) return;
-        open=false;
+        open=false; a.pin.unlocked=false;
         a.applyLauncher();
         View target=a.settingsReturnView; a.settingsReturnView=null; if (target!=null) target.requestFocus();
         screen.animate().translationX(-a.p(W)).setDuration(SLIDE_MS).setInterpolator(SLIDE_EASE).withEndAction(()->{ if (!open) screen.setVisibility(View.GONE); }).start();
@@ -235,11 +256,11 @@ class LauncherSettings {
         screen.removeView(sub); sub=null; field=null; subRows.clear();
         page.setVisibility(View.VISIBLE); subFrom.invalidate(); subFrom.requestFocus();
     }
-    /** Source picker: built-in Live TV, then the launchable apps; the current source is ticked and focused. */
+    /** Source picker: built-in Live TV, then the launchable apps that are not hidden; the current source is ticked and focused. */
     void pick(App from){
         int index=from.index; refreshPillSrc(index);
         List<Choice> ch=new ArrayList<>(); ch.add(new Choice(SRC_LIVE, SegBar.LIVE));
-        for (String[] ap: a.apps()) { List<Object[]> guide=a.tv.guideItems(ap[0]); if(!guide.isEmpty()) ch.add(new Choice(ap[0], ap[2])); }
+        for (String[] ap: a.folders.apps(false)) { List<Object[]> guide=a.tv.guideItems(ap[0]); if(!guide.isEmpty()) ch.add(new Choice(ap[0], ap[2])); }
         String src=pillSrc(index); Choice at=ch.get(0);
         for (Choice c: ch) if (c.src.equals(src)){ at=c; break; }
         at.current=true; subRows.addAll(ch);
@@ -247,6 +268,22 @@ class LauncherSettings {
         openSub(from, PILL_DEFAULTS[index]+" App").addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
         at.requestFocus();
     }
+    /** Hidden apps list in place of the panel; Centre on an app shows it again and the list refills in place. */
+    void hiddenList(Item from){
+        LinearLayout list=new LinearLayout(a); list.setOrientation(LinearLayout.VERTICAL);
+        openSub(from, HIDDEN_APPS).addView(scroll(list), new LinearLayout.LayoutParams(-1, -2));
+        fillHidden(list, 0);
+    }
+    /** (Re)fills the list and focuses row at (clamped); "No hidden apps" when empty. */
+    void fillHidden(LinearLayout list, int at){
+        list.removeAllViews(); subRows.clear();
+        for (String[] ap: a.folders.apps(true)) subRows.add(new Unhide(ap, list));
+        if (subRows.isEmpty()) subRows.add(new Item(NO_HIDDEN){ @Override void act(int k){} @Override void value(Canvas c, float w, float h, boolean fo){} });
+        addRows(list, subRows);
+        subRows.get(Math.min(at, subRows.size()-1)).requestFocus();
+    }
+    /** PIN changed (set, changed or removed): the rows that apply, summaries, and focus on the row now standing for the PIN. */
+    void pinChanged(){ syncSubs(); applyLive(); (a.pin.isSet()?changePin:setPin).requestFocus(); }
     /** Rename field: the on-screen keyboard's Done/Enter saves (an empty name restores the default), Back cancels. */
     void rename(Name from){
         field=nameField(PILL_DEFAULTS[from.index], pillName(from.index), SettingsController.ROW_H, this::closeSub, s->{ a.prefs().edit().putString(pillKey(from.index,"name"), s).apply(); applyLive(); closeSub(); });
@@ -382,6 +419,20 @@ class LauncherSettings {
         @Override protected void onDraw(Canvas c){ super.onDraw(c); android.graphics.drawable.Drawable d=srcIcon(pillSrc(index)); if(d!=null){ String s=fit(text(), getWidth())+NEXT; int z=a.p(22), gap=a.p(ICON_GAP); float right=getWidth()-a.p(SettingsController.Row.PAD)-pt.measureText(s); int x=Math.round(right-gap-z), y=(getHeight()-z)/2; fitDrawable(d,x,y,z,z); d.draw(c); } }
         void fitDrawable(android.graphics.drawable.Drawable d,int x,int y,int w,int h){ int iw=d.getIntrinsicWidth(), ih=d.getIntrinsicHeight(); if(iw<=0||ih<=0){d.setBounds(x,y,x+w,y+h);return;} float scale=Math.min(w/(float)iw,h/(float)ih); int dw=Math.round(iw*scale), dh=Math.round(ih*scale); int l=x+(w-dw)/2,t=y+(h-dh)/2; d.setBounds(l,t,l+dw,t+dh); }
         @Override void open(){ pick(this); }
+    }
+    /** Set/Change/Remove PIN: Centre runs the PinLock step, which calls pinChanged() once it is done. */
+    class PinLink extends Link {
+        final java.util.function.Consumer<Runnable> step;
+        PinLink(String label, java.util.function.Consumer<Runnable> step){ super(label); this.step=step; }
+        @Override String text(){ return ""; }
+        @Override void open(){ step.accept(LauncherSettings.this::pinChanged); }
+    }
+    /** Hidden apps list row (icon, name): Centre shows the app again; focused, it hints "Show". */
+    class Unhide extends Item {
+        final String[] app; final LinearLayout list;
+        Unhide(String[] app, LinearLayout list){ super(app[2]); this.app=app; this.list=list; leading=srcIcon(app[0]); }
+        @Override void act(int k){ if (!ok(k)) return; int at=subRows.indexOf(this); a.folders.unhide(FolderController.key(app)); applyLive(); fillHidden(list, at); }
+        @Override void value(Canvas c, float w, float h, boolean fo){ if (fo) drawRight(c, w, h, fo, SHOW); }
     }
     /** Source picker row: Centre saves it for the pill and returns to the settings list. */
     class Choice extends Item {

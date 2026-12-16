@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
 
     FrameLayout.LayoutParams lp(int w,int h,int g,int l,int t,int r,int b){ FrameLayout.LayoutParams x=new FrameLayout.LayoutParams(w,h,g); x.setMargins(l,t,r,b); return x; }
     java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
-    ImageLoader images; FocusController focus; TvData tv; NetData net; CardsController cards; HeroController hero; SearchDimController searchDim; AppGridController grid; FolderController folders; HomeLayout layout;
+    ImageLoader images; FocusController focus; TvData tv; NetData net; CardsController cards; HeroController hero; SearchDimController searchDim; AppGridController grid; FolderController folders; HomeLayout layout; PinLock pin;
     java.util.concurrent.Future<?> dataFut; int dataGen, heroLoadGen;
     List<String[]> appsCache, fullOrder=new ArrayList<>();
     List<Object[]> featuredCache, wnPickCache;
@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
         folders = new FolderController(this);
         settings = new SettingsController(this);
         launcher = new LauncherSettings(this);
+        pin = new PinLock(this);
         wallpaper = new WallpaperController(this);
         layout = new HomeLayout(this);
         prefs().edit().remove("heromode").remove("featured").apply(); // v9: card mode removed
@@ -105,13 +106,14 @@ public class MainActivity extends Activity {
         kickData(true);
         tick(); showWeather(); weatherTick(); applyDim();
     }
-    @Override protected void onPause(){ if (editMode) grid.exitEdit(); folders.close(); super.onPause(); focus.save(); h.removeCallbacks(this::tick); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
+    @Override protected void onPause(){ if (editMode) grid.exitEdit(); folders.close(); pin.close(); super.onPause(); focus.save(); h.removeCallbacks(this::tick); hero.pauseRotate(); h.removeCallbacks(wxRun); } // wallpaper keeps playing through a Home press on home; it is released in onStop
     @Override protected void onStop(){ super.onStop(); wallpaper.onStop(); }
     boolean heroShown(){ return heroG!=null && heroG.getVisibility()==View.VISIBLE; }
     @Override protected void onNewIntent(Intent i){ super.onNewIntent(i); focus.restoreNow(); }
     boolean editLp=false;
     @Override public void onWindowFocusChanged(boolean has){ super.onWindowFocusChanged(has); if (!has && dimSlide) closeDimSlide(); }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
+        if (pin.showing()) return pin.key(e);
         if (launcher.open) return launcher.key(e);
         if (dimSlide) return grid.dimSlideKey(e);
         if (appMenu!=null) return grid.menuKey(e);
@@ -165,8 +167,8 @@ public class MainActivity extends Activity {
         }
         hourlyRow.setText(b); hourlyRow.setVisibility(b.length()>0?View.VISIBLE:View.GONE);
     }
-    /** v104: Launcher settings closed: re-apply the status pill and the tab bar. */
-    void applyLauncher(){ layout.applyStatus(); showTime(); showWeather(); applyTabs(); refreshCards(); if(homeGrid!=null) for(int i=0;i<homeGrid.getChildCount();i++) if(homeGrid.getChildAt(i) instanceof GlowFrame) ((GlowFrame)homeGrid.getChildAt(i)).updateHighlight(); if (theme.load(prefs())) applyTheme(); }
+    /** v104: Launcher settings closed or changed: re-apply the status pill, the tab bar and (v120, hidden apps) the app grid. */
+    void applyLauncher(){ grid.buildHomeGrid(); layout.applyStatus(); showTime(); showWeather(); applyTabs(); refreshCards(); if(homeGrid!=null) for(int i=0;i<homeGrid.getChildCount();i++) if(homeGrid.getChildAt(i) instanceof GlowFrame) ((GlowFrame)homeGrid.getChildAt(i)).updateHighlight(); if (theme.load(prefs())) applyTheme(); }
     /** v117: theme/accent changed: recolour the background tint, search field and settings panel, then redraw every view (they read Theme while drawing). */
     void applyTheme(){ layout.applyTheme(); launcher.applyTheme(); invalidateTree(root); }
     static void invalidateTree(View v){ v.invalidate(); if (v instanceof ViewGroup) for (int i=0;i<((ViewGroup)v).getChildCount();i++) invalidateTree(((ViewGroup)v).getChildAt(i)); }

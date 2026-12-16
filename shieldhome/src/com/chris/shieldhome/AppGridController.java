@@ -377,6 +377,7 @@ class AppGridController {
             rows.add(pinRow(app));
             rows.add(new MenuRow(R.drawable.ic_menu_folder, "Move to Folder", ()->folderPicker(anchor, app)));
         }
+        rows.add(new MenuRow(R.drawable.ic_menu_hide, "Hide App", ()->hideApp(app, idx)));
         Runnable info=()->{ closeMenu(); try { this.a.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+app[0])).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e){} };
         rows.add(new MenuRow(R.drawable.ic_menu_stop, "Force Stop", info));
         rows.add(new MenuRow(R.drawable.ic_menu_info, "App Info", info));
@@ -391,6 +392,13 @@ class AppGridController {
         rows.add(pinRow(folder));
         rows.add(new MenuRow(R.drawable.ic_menu_edit, "Edit Home Screen", ()->enterEdit(idx)));
         return rows;
+    }
+    /** "Hide App": in the grid (idx>=0) focus moves to the tile taking its place, else the open folder refills (or closes when nothing is left to show). */
+    void hideApp(String[] app, int idx){
+        closeMenu(false);
+        List<String[]> o=this.a.fullOrder; String near=idx<0?null:idx+1<o.size()?o.get(idx+1)[0]:idx>0?o.get(idx-1)[0]:null;
+        this.a.folders.hide(FolderController.key(app));
+        if (idx<0) buildHomeGrid(); else refocus(near);
     }
     MenuRow pinRow(final String[] item){
         final String key=FolderController.key(item);

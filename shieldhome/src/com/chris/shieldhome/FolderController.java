@@ -19,9 +19,10 @@ import java.util.*;
 
 /** v119: the home grid model (saved order, pins, folders) and the open-folder overlay.
  *  Grid entries are String[]: an app is {pkg, cls, label}; a folder is {"folder:<id>", null, name}. e[0] is the tile tag either way.
- *  Prefs: "order" and "pinned" hold entry keys ("pkg/cls" or "folder:<id>"), "folder_ids" the folders, "folder_<id>_name" / "folder_<id>_apps" each folder. */
+ *  Prefs: "order" and "pinned" hold entry keys ("pkg/cls" or "folder:<id>"), "folder_ids" the folders, "folder_<id>_name" / "folder_<id>_apps" each folder.
+ *  v120: "hidden_apps" holds the keys of hidden apps; they keep their order, pin and folder entries (only left out while hidden). */
 class FolderController {
-    static final String FOLDER="folder:", PREF_ORDER="order", PREF_PINNED="pinned", PREF_IDS="folder_ids", NEW_NAME="Folder ";
+    static final String FOLDER="folder:", PREF_ORDER="order", PREF_PINNED="pinned", PREF_IDS="folder_ids", PREF_HIDDEN="hidden_apps", NEW_NAME="Folder ";
     /** Folder tile preview: 2x2 cells of 16:9 banners (or centred icons), units. */
     static final int PREVIEW_N=4;
     static final float CELL_W=36f, CELL_H=20f, CELL_GAP=3f, CELL_R=3f, CELL_ICON_PAD=3f, PREVIEW_TOP=8f;
@@ -47,11 +48,26 @@ class FolderController {
     List<String> list(String pref){ List<String> l=new ArrayList<>(); for (String s: a.prefs().getString(pref, "").split(",")) if (!s.isEmpty() && !s.equals("_")) l.add(s); return l; }
     String name(String id){ return a.prefs().getString(nameKey(id), NEW_NAME.trim()); }
     boolean pinned(String key){ return list(PREF_PINNED).contains(key); }
+    /** Installed apps that are shown (hidden=false: grid, folders, Home Tabs picker) or hidden (hidden=true: the settings list). */
+    List<String[]> apps(boolean hidden){ Set<String> h=new HashSet<>(list(PREF_HIDDEN)); List<String[]> out=new ArrayList<>(); for (String[] ap: a.apps()) if (h.contains(key(ap))==hidden) out.add(ap); return out; }
+    /** The shown keys plus the saved pref's keys kept while not shown (hidden apps, folders whose apps are all hidden),
+     *  each re-inserted after the saved key it followed, so writing the grid never drops them. */
+    List<String> withKept(List<String> shown, String pref){
+        List<String> out=new ArrayList<>(shown), saved=list(pref);
+        Set<String> ids=new HashSet<>(list(PREF_IDS)), hidden=new HashSet<>(list(PREF_HIDDEN));
+        for (int i=0;i<saved.size();i++){
+            String k=saved.get(i);
+            if (out.contains(k) || !(k.startsWith(FOLDER) ? ids.contains(k.substring(FOLDER.length())) : hidden.contains(k))) continue;
+            int at=0; for (int j=i-1;j>=0;j--){ int p=out.indexOf(saved.get(j)); if (p>=0){ at=p+1; break; } }
+            out.add(at, k);
+        }
+        return out;
+    }
 
     /** Grid entries: pins first (pinned order), then the saved order; apps not placed yet follow (usage order while nothing is saved), then unplaced folders.
-     *  Apps inside a folder are left out; uninstalled apps are skipped and folders with nothing installed are not shown. */
+     *  Apps inside a folder and hidden apps are left out; uninstalled apps are skipped and folders with nothing shown are not shown. */
     List<String[]> entries(){
-        Map<String,String[]> loose=new LinkedHashMap<>(); for (String[] ap: a.apps()) loose.put(key(ap), ap);
+        Map<String,String[]> loose=new LinkedHashMap<>(); for (String[] ap: apps(false)) loose.put(key(ap), ap);
         Map<String,String[]> folders=new LinkedHashMap<>(); contents.clear();
         for (String id: list(PREF_IDS)){
             List<String[]> in=new ArrayList<>();
@@ -75,20 +91,21 @@ class FolderController {
             b.append(key(e)).append(',');
             if (isFolder(e)){ b.append(e[2]).append('['); List<String[]> in=contents.get(id(e)); if (in!=null) for (String[] ap: in) b.append(key(ap)).append(','); b.append(']'); }
         }
-        return b.append('|').append(a.prefs().getString(PREF_PINNED, "")).toString();
+        return b.append('|').append(a.prefs().getString(PREF_PINNED, "")).append('|').append(a.prefs().getString(PREF_HIDDEN, "")).toString();
     }
-    /** After a drag: the grid order as shown, and the pins in their new relative order. */
+    /** Keys of the grid entries as shown. */
+    static List<String> keys(List<String[]> l){ List<String> k=new ArrayList<>(); for (String[] e: l) if (e!=null) k.add(key(e)); return k; }
+    /** After a drag: the grid order as shown, and the pins in their new relative order (hidden entries keep their places). */
     void saveOrder(List<String[]> l){
-        List<String> keys=new ArrayList<>(), pins=new ArrayList<>(); Set<String> was=new HashSet<>(list(PREF_PINNED));
-        for (String[] e: l){ if (e==null) continue; String k=key(e); keys.add(k); if (was.contains(k)) pins.add(k); }
-        a.prefs().edit().putString(PREF_ORDER, join(keys)).putString(PREF_PINNED, join(pins)).commit();
+        List<String> keys=keys(l), pins=new ArrayList<>(); Set<String> was=new HashSet<>(list(PREF_PINNED));
+        for (String k: keys) if (was.contains(k)) pins.add(k);
+        a.prefs().edit().putString(PREF_ORDER, join(withKept(keys, PREF_ORDER))).putString(PREF_PINNED, join(withKept(pins, PREF_PINNED))).commit();
     }
 
-    /** One model change: folder ids, the grid order as shown now (so a never-saved order is fixed where it is) and the pins, written together by save(). */
+    /** One model change: folder ids, the grid order as shown now (so a never-saved order is fixed where it is, hidden entries kept) and the pins, written together by save(). */
     class Edit {
-        final List<String> ids=list(PREF_IDS), order=new ArrayList<>(), pins=list(PREF_PINNED);
+        final List<String> ids=list(PREF_IDS), order=withKept(keys(a.fullOrder), PREF_ORDER), pins=list(PREF_PINNED);
         final SharedPreferences.Editor ed=a.prefs().edit();
-        Edit(){ for (String[] e: a.fullOrder) order.add(key(e)); }
         void drop(String id){ ids.remove(id); order.remove(FOLDER+id); pins.remove(FOLDER+id); ed.remove(nameKey(id)).remove(appsKey(id)); }
         void save(){ ed.putString(PREF_IDS, join(ids)).putString(PREF_PINNED, join(pins)); if (!a.fullOrder.isEmpty()) ed.putString(PREF_ORDER, join(order)); ed.commit(); }
     }
@@ -107,13 +124,16 @@ class FolderController {
         Edit m=new Edit(); List<String> in=list(appsKey(id)); in.add(appKey);
         m.order.remove(appKey); m.pins.remove(appKey); m.ed.putString(appsKey(id), join(in)); m.save();
     }
-    /** Apps return to the grid in the folder's place; returns the first one's tile tag. */
+    /** Apps (hidden ones too, still hidden) return to the grid in the folder's place; returns the first shown one's tile tag. */
     String ungroup(String id){
-        Edit m=new Edit(); List<String[]> in=contents.get(id); List<String> keys=new ArrayList<>(); for (String[] ap: in) keys.add(key(ap));
-        int at=m.order.indexOf(FOLDER+id); m.order.addAll(at<0?m.order.size():at, keys);
+        Edit m=new Edit();
+        int at=m.order.indexOf(FOLDER+id); m.order.addAll(at<0?m.order.size():at, list(appsKey(id)));
         m.drop(id); m.save();
-        return in.get(0)[0];
+        return contents.get(id).get(0)[0];
     }
+    /** "Hide App": the grid order is fixed first (Edit) so the app keeps its place, pin and folder for when it is shown again. */
+    void hide(String appKey){ Edit m=new Edit(); List<String> h=list(PREF_HIDDEN); h.add(appKey); m.ed.putString(PREF_HIDDEN, join(h)); m.save(); }
+    void unhide(String appKey){ List<String> h=list(PREF_HIDDEN); h.remove(appKey); a.prefs().edit().putString(PREF_HIDDEN, join(h)).commit(); }
     /** Uninstalled package: out of every folder; a folder left empty is removed. */
     void forget(String pkg){
         Edit m=new Edit(); boolean changed=false;
@@ -125,13 +145,15 @@ class FolderController {
         }
         if (changed) m.save();
     }
-    /** "Remove from Folder" in the open folder: the app goes back to the grid right after the folder; the last one out removes the folder and takes its place. */
+    /** "Remove from Folder" in the open folder: the app goes back to the grid right after the folder; the last one out removes the folder and takes its place
+     *  (a folder still holding hidden apps stays, unseen, for when they are shown again). */
     void removeApp(String[] app){
         Edit m=new Edit(); String id=openId, k=key(app);
         List<String> in=list(appsKey(id)); in.remove(k);
         int at=m.order.indexOf(FOLDER+id); m.order.add(at<0?m.order.size():at+1, k);
         boolean last=true; for (String[] ap: contents.get(id)) if (!key(ap).equals(k)) last=false;
-        if (last){ m.drop(id); a.focus.savedKey=app[0]; } else m.ed.putString(appsKey(id), join(in));
+        if (last) a.focus.savedKey=app[0];
+        if (in.isEmpty()) m.drop(id); else m.ed.putString(appsKey(id), join(in));
         m.save();
         a.grid.buildHomeGrid(); // refills the open folder, or closes it when it is gone
     }
