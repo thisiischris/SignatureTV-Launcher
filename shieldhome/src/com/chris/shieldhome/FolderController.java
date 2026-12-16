@@ -40,7 +40,8 @@ class FolderController {
     /** Open folder: up to COLS tiles per row, MAX_ROWS rows visible before it scrolls; PAD (units) leaves room for the focus scale and halo. */
     static final int COLS=4, MAX_ROWS=3;
     static final float PANEL_W=880f, PANEL_H=506f, PANEL_CORNER=40f, GRID_PAD=40f, GRID_HG=36f, GRID_VG=32f, TITLE=22f, TITLE_H=58f, FOCUS_MARGIN=24f, OPEN_SCALE=0.92f;
-    static final int GLASS_SCALE=8, GLASS_BLUR_R=3, GLASS_BLUR_PASSES=3, GLASS_TINT_A=150, GLASS_SHEEN_A=20, GLASS_TITLE=Color.argb(225,255,255,255);
+    static final int GLASS_SCALE=8, GLASS_BLUR_R=3, GLASS_BLUR_PASSES=3, GLASS_TINT_A=125, GLASS_SHEEN_A=20, GLASS_TITLE=Color.argb(225,255,255,255);
+    static final float GLASS_TINT_DARKEN=0.40f;
     static final float GLASS_SHEEN_H=0.42f;
     static final long OPEN_MS=200, CLOSE_MS=140;
     final MainActivity a;
@@ -60,7 +61,8 @@ class FolderController {
         final RectF bounds=new RectF(), tmp=new RectF();
         final Matrix glassMatrix=new Matrix();
         Bitmap glass; boolean released;
-        GlassPanel(MainActivity a){ super(a); this.a=a; radius=a.p(PANEL_CORNER); setWillNotDraw(false); tintPaint.setColor(Theme.alpha(GLASS_TINT_A,a.theme.surfaceRgb())); }
+        GlassPanel(MainActivity a){ super(a); this.a=a; radius=a.p(PANEL_CORNER); setWillNotDraw(false); tintPaint.setColor(Theme.alpha(GLASS_TINT_A,darkenSurface(a.theme.surfaceRgb()))); }
+        static int darkenSurface(int rgb){ return Color.rgb(Math.round(Color.red(rgb)*(1-GLASS_TINT_DARKEN)),Math.round(Color.green(rgb)*(1-GLASS_TINT_DARKEN)),Math.round(Color.blue(rgb)*(1-GLASS_TINT_DARKEN))); }
         /** Draws the root (background, wallpaper video/photo and the views over it, minus the overlay) into a small bitmap, blurred; falls back to the tint alone. */
         void capture(View skip){
             Bitmap small=null, frame=null;
