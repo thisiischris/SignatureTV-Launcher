@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
         pm = getPackageManager();
+        unlock = new Unlock(this);
         images = new ImageLoader(this, pool, h);
         focus = new FocusController(this);
         tv = new TvData(this);
@@ -71,7 +72,7 @@ public class MainActivity extends Activity {
         prefs().edit().remove("heromode").remove("featured").apply(); // v9: card mode removed
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         DisplayMetricsHolder();
-        theme.load(prefs());
+        theme.load(prefs(), unlock.on());
         kickData(false);
         layout.build();
         wallpaper.build();
@@ -79,6 +80,7 @@ public class MainActivity extends Activity {
         launcher.build();
         IntentFilter pf = new IntentFilter(); pf.addAction(Intent.ACTION_PACKAGE_REMOVED); pf.addAction(Intent.ACTION_PACKAGE_ADDED); pf.addAction(Intent.ACTION_PACKAGE_CHANGED); pf.addDataScheme("package");
         if (Build.VERSION.SDK_INT>=33) registerReceiver(pkgRx, pf, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(pkgRx, pf);
+        unlock.connect();
     }
     final BroadcastReceiver pkgRx = new BroadcastReceiver(){ @Override public void onReceive(Context c, Intent i){
         String pkg = i.getData()==null?null:i.getData().getSchemeSpecificPart(); boolean repl = i.getBooleanExtra(Intent.EXTRA_REPLACING,false);
@@ -95,6 +97,7 @@ public class MainActivity extends Activity {
         dataGen++; heroLoadGen++;
         try { unregisterReceiver(pkgRx); } catch (Exception e){}
         if (wallpaper!=null) wallpaper.onDestroy();
+        if (unlock!=null) unlock.onDestroy();
         pool.shutdownNow();
         if (searchDim!=null) searchDim.stopDimCallbacks();
         if (heroDots!=null) heroDots.stop();
@@ -113,6 +116,7 @@ public class MainActivity extends Activity {
         bindFromCache();
         hero.resumeRotate();
         wallpaper.onResume();
+        unlock.onResume();
         if (!editMode) grid.resetAllLifts(false, null);
         kickData(true);
         tick(); showWeather(); weatherTick(); applyDim();
@@ -187,9 +191,10 @@ public class MainActivity extends Activity {
         hourlyList.setVisibility(shown>0?View.VISIBLE:View.GONE);
     }
     /** v104: Launcher settings closed or changed: re-apply the status pill, the tab bar and (v120, hidden apps) the app grid. */
-    void applyLauncher(){ grid.buildHomeGrid(); if(homeGrid!=null) invalidateTree(homeGrid); if(folders.appGrid!=null) invalidateTree(folders.appGrid); layout.applyStatus(); showTime(); showWeather(); applyTabs(); refreshCards(); if (theme.load(prefs())) applyTheme(); }
+    void applyLauncher(){ grid.buildHomeGrid(); if(homeGrid!=null) invalidateTree(homeGrid); if(folders.appGrid!=null) invalidateTree(folders.appGrid); layout.applyStatus(); showTime(); showWeather(); applyTabs(); refreshCards(); if (theme.load(prefs(), unlock.on())) applyTheme(); }
     /** v117: theme/accent changed: recolour the background tint, search field and settings panel, then redraw every view (they read Theme while drawing). */
     void applyTheme(){ layout.applyTheme(); launcher.applyTheme(); invalidateTree(root); }
+    void unlockChanged(){ applyLauncher(); wallpaper.apply(); if(launcher!=null)launcher.reload(); }
     static void invalidateTree(View v){ v.invalidate(); if (v instanceof ViewGroup) for (int i=0;i<((ViewGroup)v).getChildCount();i++) invalidateTree(((ViewGroup)v).getChildAt(i)); }
     int pillTextW(PillView v, String s){
         boolean cta=v==heroBtn; Paint pt=new Paint(); pt.setTextSize(p(cta?14:v.labelSize)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
@@ -421,7 +426,7 @@ public class MainActivity extends Activity {
 
     // ---------- v6: quick settings, featured toggle, dimmer, weather ----------
     PillView searchV, speakV, typeV; LinearLayout searchSplit; EditText searchField; TextView heroLabel;
-    SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher; final Theme theme=new Theme();
+    SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher; Unlock unlock; final Theme theme=new Theme();
     PillView gear, topSettings, dimBar, heroBtn, statusPill; TextView[][] hourlyRows; LinearLayout hourlyList; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim, settingsReturnView; HeroDots heroDots;
     float dimFill;
     int dimPct(){ return searchDim.dimPct(); }

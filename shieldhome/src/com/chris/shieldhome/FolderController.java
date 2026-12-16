@@ -134,7 +134,7 @@ class FolderController {
     String name(String id){ return a.prefs().getString(nameKey(id), NEW_NAME.trim()); }
     boolean pinned(String key){ return list(PREF_PINNED).contains(key); }
     /** Installed apps that are shown (hidden=false: grid, folders, Home Tabs picker) or hidden (hidden=true: the settings list). */
-    List<String[]> apps(boolean hidden){ Set<String> h=new HashSet<>(list(PREF_HIDDEN)); List<String[]> out=new ArrayList<>(); for (String[] ap: a.apps()) if (h.contains(key(ap))==hidden) out.add(ap); return out; }
+    List<String[]> apps(boolean hidden){ Set<String> h=new HashSet<>(list(PREF_HIDDEN)); List<String[]> out=new ArrayList<>(); for (String[] ap: a.apps()) if ((!a.unlock.on() && !hidden) || (a.unlock.on() && h.contains(key(ap))==hidden)) out.add(ap); return out; }
     /** The shown keys plus the saved pref's keys kept while not shown (hidden apps, folders whose apps are all hidden),
      *  each re-inserted after the saved key it followed, so writing the grid never drops them. */
     List<String> withKept(List<String> shown, String pref){

@@ -14,7 +14,7 @@ A `pre-push` hook runs [gitleaks](https://github.com/gitleaks/gitleaks) **8.30.1
 
 ## Build
 
-`bash build.sh` builds and signs the APK `shieldhome.apk` with `shieldhome/key.jks` (password from `SHIELDHOME_KEYSTORE_PASS`). `bash build.sh --install` also installs it on the Shield.
+`bash build.sh` builds and signs the APK `shieldhome.apk` with `shieldhome/key.jks` (password from `SHIELDHOME_KEYSTORE_PASS`). Pinned Maven libraries listed in `shieldhome/libs.txt` are verified by SHA-256, and R8 shrinks them into the app. `bash build.sh --install` also installs it on the Shield.
 
 ### Play App Bundle (.aab)
 

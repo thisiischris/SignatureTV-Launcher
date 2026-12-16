@@ -20,7 +20,7 @@ import java.util.Map;
  */
 // Projectivy plugin API: wallpaper-provider api v1 (IWallpaperProviderService getWallpapers/getPreferences/setPreferences), as exported by Aerial Views 1.8.5.
 class WallpaperController implements TextureView.SurfaceTextureListener {
-    static class Source { final String pkg,label; final boolean current; Source(String pkg,String label,boolean current){this.pkg=pkg;this.label=label;this.current=current;} }
+    static class Source { final String pkg,label; final boolean current,locked; Source(String pkg,String label,boolean current,boolean locked){this.pkg=pkg;this.label=label;this.current=current;this.locked=locked;} }
     static final String AERIAL_PKG="com.neilturner.aerialviews", PLUGIN_ACTION="tv.projectivy.plugin.WALLPAPER_PROVIDER";
     static final String PLUGIN_DESC="tv.projectivy.plugin.wallpaperprovider.api.IWallpaperProviderService";
     static final int TX_GET_WALLPAPERS=IBinder.FIRST_CALL_TRANSACTION, EVENT_TIME_ELAPSED=1, TYPE_VIDEO=4, MAX_ITEMS=500, MAX_REBINDS=1;
@@ -140,13 +140,13 @@ class WallpaperController implements TextureView.SurfaceTextureListener {
     boolean photoFailed;
     String source(){ return a.prefs().getString(PREF_WALL_SRC, ""); }
     String photoUri(){ return a.prefs().getString(PREF_WALL_PHOTO, null); }
-    /** Saved source, with unset = Aerial Views and a missing photo or uninstalled provider = Dark (shown, not saved). */
-    String resolvedSource(){String src=source();if(src.isEmpty())src=AERIAL_PKG;if(PHOTO.equals(src))return photoUri()==null||photoFailed?DARK:PHOTO;if(DARK.equals(src))return DARK;return hasProvider(src)?src:DARK;}
+    /** Saved source, with locked non-free choices treated as unset; unset = Aerial Views and a missing photo or uninstalled provider = Dark (shown, not saved). */
+    String resolvedSource(){String src=source();if(!a.unlock.on()&&!DARK.equals(src)&&!AERIAL_PKG.equals(src))src="";if(src.isEmpty())src=AERIAL_PKG;if(PHOTO.equals(src))return photoUri()==null||photoFailed?DARK:PHOTO;if(DARK.equals(src))return DARK;return hasProvider(src)?src:DARK;}
     List<Source> sources(){
         String active=resolvedSource();
         List<Source> out=new ArrayList<>();
-        for(android.content.pm.ResolveInfo ri:providers()){String pkg=ri.serviceInfo.packageName;out.add(new Source(pkg,providerLabel(pkg,ri),pkg.equals(active)));}
-        out.add(new Source(PHOTO,PHOTO_LABEL,PHOTO.equals(active)));out.add(new Source(DARK,DARK_LABEL,DARK.equals(active)));return out;
+        for(android.content.pm.ResolveInfo ri:providers()){String pkg=ri.serviceInfo.packageName;out.add(new Source(pkg,providerLabel(pkg,ri),pkg.equals(active),!a.unlock.on()&&!AERIAL_PKG.equals(pkg)));}
+        out.add(new Source(PHOTO,PHOTO_LABEL,PHOTO.equals(active),!a.unlock.on()));out.add(new Source(DARK,DARK_LABEL,DARK.equals(active),false));return out;
     }
     boolean hasProvider(String pkg){for(android.content.pm.ResolveInfo ri:providers())if(pkg.equals(ri.serviceInfo.packageName))return true;return false;}
     /** Provider package in effect (installed), or null for photo/Dark/uninstalled. */

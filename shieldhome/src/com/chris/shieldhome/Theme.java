@@ -26,8 +26,8 @@ class Theme {
     private int theme=-1, accent=-1, bgTint, surface, surfaceFocus, surfaceRgb, panelFill, subFill, headerTop, accentRgb, tabHighlight, rowFocus;
 
     /** Re-reads the prefs; true when the theme or accent changed (the caller then refreshes the views). */
-    boolean load(SharedPreferences prefs){
-        int t=index(prefs.getInt(PREF_THEME,0),THEMES.length), ac=index(prefs.getInt(PREF_ACCENT,WHITE),ACCENTS.length);
+    boolean load(SharedPreferences prefs, boolean unlocked){
+        int t=effective(PREF_THEME,prefs.getInt(PREF_THEME,0),THEMES.length,unlocked), ac=effective(PREF_ACCENT,prefs.getInt(PREF_ACCENT,WHITE),ACCENTS.length,unlocked);
         if (t==theme && ac==accent) return false;
         theme=t; accent=ac;
         bgTint=TINT[t]; surfaceRgb=SURFACE_RGB[t]; surface=alpha(SURFACE_A,surfaceRgb); surfaceFocus=alpha(SURFACE_FOCUS_A,SURFACE_FOCUS_RGB[t]);
@@ -35,6 +35,7 @@ class Theme {
         accentRgb=ACCENT_RGB[ac]; tabHighlight=tint(TAB_HIGHLIGHT); rowFocus=tint(ROW_FOCUS);
         return true;
     }
+    static int effective(String key,int stored,int n,boolean unlocked){ if(!unlocked&&PREF_THEME.equals(key))return 0;if(!unlocked&&PREF_ACCENT.equals(key))return WHITE;return index(stored,n); }
     static int index(int v, int n){ return v>=0 && v<n ? v : 0; }
     static int alpha(int a, int rgb){ return (a<<24)|(rgb&0xFFFFFF); }
     int tint(int base){

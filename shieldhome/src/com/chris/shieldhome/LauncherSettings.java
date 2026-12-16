@@ -19,7 +19,7 @@ class LauncherSettings {
     /** Keep the existing Home Tab preference keys so saved settings survive. */
     static final String PILL_PREF="tab_pill%d_%s";
     static final String[] PILL_DEFAULTS={"Tab 1","Tab 2","Tab 3","Tab 4"};
-    static final int NAME_MAX=20;
+    static final int NAME_MAX=20, FREE_TABS=2;
     static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
     static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
     /** v118 status group: Clock size and Status style (int indexes into CLOCK_SIZES / STATUS_STYLES, 0 = today's pill) and the hourly forecast row. */
@@ -72,7 +72,7 @@ class LauncherSettings {
     String temp(int f){ return flag(PREF_TEMP_C, false) ? Math.round((f-32)*5f/9f)+"°C" : f+"°F"; }
 
     String pillKey(int index,String suffix){ return String.format(Locale.US,PILL_PREF,index+1,suffix); }
-    boolean pillOn(int index){ return flag(pillKey(index,"on"),index==0); }
+    boolean pillOn(int index){ return (a.unlock.on()||index<FREE_TABS)&&flag(pillKey(index,"on"),index==0); }
     String pillName(int index){ String n=a.prefs().getString(pillKey(index,"name"),"").trim(); return n.isEmpty()?PILL_DEFAULTS[index]:n; }
     /** Resolves a saved app source only when installed, visible and publishing guide tiles. */
     String refreshPillSrc(int index){ String saved=a.prefs().getString(pillKey(index,"src"), "@live"); effectivePillSrc[index]=appLabel(saved)==null||a.tv.guideItems(saved).isEmpty()?null:saved; return effectivePillSrc[index]; }
@@ -111,12 +111,13 @@ class LauncherSettings {
         wallpaper.rows.add(new MenuFlag("Featured", SettingsController.PREF_HERO)); wallpaper.rows.add(new MenuFlag("Wallpaper", SettingsController.PREF_WALL));
         wallpaper.rows.add(new Link(FEATURED_SOURCES){ @Override String text(){ return featuredSourcesValue(); } @Override void open(){ featuredSources(this); } });
         wallpaper.rows.add(new Link("Wallpaper source"){ @Override String text(){ return a.wallpaper.currentLabel(); } @Override void open(){ wallpaperSources(this); } });
-        privacy.rows.add(new Link(HIDDEN_APPS){ @Override String text(){ int n=a.folders.apps(true).size(); return n==0?NONE:String.valueOf(n); } @Override void open(){ a.pin.gate(()->hiddenList(this)); } });
+        privacy.rows.add(new Link(HIDDEN_APPS){ @Override String text(){ int n=a.folders.apps(true).size(); return n==0?NONE:String.valueOf(n); } @Override boolean locked(){return !a.unlock.on();} @Override void open(){ a.pin.gate(()->hiddenList(this)); } });
         setPin=new PinLink("Set PIN", a.pin::choose); changePin=new PinLink("Change PIN", a.pin::change);
-        Item removePin=new PinLink("Remove PIN", a.pin::remove), lockHidden=new Flag("Lock hidden apps", PinLock.PREF_LOCK_HIDDEN, false, null, null);
+        Item removePin=new PinLink("Remove PIN", a.pin::remove), lockHidden=new Flag("Lock hidden apps", PinLock.PREF_LOCK_HIDDEN, false, null, null){ @Override boolean locked(){return !a.unlock.on();} };
         privacy.rows.addAll(Arrays.asList(setPin, changePin, removePin, lockHidden));
         pinRows.addAll(Arrays.asList(changePin, removePin, lockHidden));
         Page top=new Page(null); topPage=top;
+        top.rows.add(new UnlockRow());
         for(Page p:new Page[]{general,appearance,pills,wallpaper,privacy,about}){ pages.add(p); top.rows.add(new CategoryRow(p)); }
         Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
         top.rows.add(androidSettings);
@@ -181,9 +182,9 @@ class LauncherSettings {
             return join(v);
         }
         if("Appearance".equals(p.title)){ List<String> v=new ArrayList<>(); for(Item it:p.rows)if(it instanceof Cycle)v.add(((Cycle)it).current()); v.add("Weather "+(weatherOn()?"on":"off")); return join(v); }
-        if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<SegBar.PILL_COUNT;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
+        if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0,n=a.unlock.on()?SegBar.PILL_COUNT:FREE_TABS; for(int i=0;i<n;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
         if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?a.wallpaper.currentLabel():"Off";
-        if(PRIVACY.equals(p.title)) return a.folders.apps(true).size()+" hidden · PIN "+(a.pin.isSet()?"on":"off");
+        if(PRIVACY.equals(p.title)) return a.unlock.on()?a.folders.apps(true).size()+" hidden · PIN "+(a.pin.isSet()?"on":"off"):"Unlock to manage privacy";
         android.content.pm.PackageInfo info=packageInfo(); return info==null?"Version unavailable":versionLabel(info);
     }
     void wallpaperSources(Item from){
@@ -270,7 +271,7 @@ class LauncherSettings {
         a.grid.lockBehind();
     }
     /** Rows re-read their prefs: pill sources (installs/uninstalls, a restored backup), every row's value, the rows that show. */
-    void reload(){ for(int i=0;i<SegBar.PILL_COUNT;i++) refreshPillSrc(i); for (Item it: items) it.invalidate(); syncSubs(); }
+    void reload(){ for(int i=0;i<SegBar.PILL_COUNT;i++) refreshPillSrc(i); for (Item it: items) it.invalidate(); for(Item it:subRows)it.invalidate(); syncSubs(); }
     /** A backup or restore finished (or found no picker): its row shows the result. */
     void backupChanged(){ backupRow.invalidate(); restoreRow.invalidate(); }
     void close(){
@@ -377,7 +378,7 @@ class LauncherSettings {
             int step=k==KeyEvent.KEYCODE_DPAD_DOWN?1:-1;
             for (int j=i+step; j>=0 && j<rows.size(); j+=step) if (rows.get(j).getVisibility()==View.VISIBLE){ rows.get(j).requestFocus(); break; }
         }
-        else if (i>=0 && (k==KeyEvent.KEYCODE_DPAD_LEFT || k==KeyEvent.KEYCODE_DPAD_RIGHT || (ok(k) && e.getRepeatCount()==0))) rows.get(i).act(k);
+        else if (i>=0 && (k==KeyEvent.KEYCODE_DPAD_LEFT || k==KeyEvent.KEYCODE_DPAD_RIGHT || (ok(k) && e.getRepeatCount()==0))){ Item row=rows.get(i); if(row.locked())a.unlock.buy(); else row.act(k); }
         return true;
     }
 
@@ -385,6 +386,12 @@ class LauncherSettings {
         Item(String label){ super(LauncherSettings.this.a, label); }
         /** Left/Right or Centre/Enter (k) on the focused row. */
         abstract void act(int k);
+        @Override boolean locked(){ return false; }
+    }
+    class UnlockRow extends Item {
+        UnlockRow(){super("Unlock Signature TV");}
+        @Override void act(int k){if(ok(k)&&!a.unlock.on())a.unlock.buy();}
+        @Override void value(Canvas c,float w,float h,boolean fo){drawRight(c,w,h,fo,fit(a.unlock.status(),w));}
     }
     class CategoryRow extends Item {
         final Page target;
@@ -411,6 +418,7 @@ class LauncherSettings {
         final int index;
         final List<Item> subs=new ArrayList<>();
         PillToggle(int index){ super("Tab "+(index+1), pillKey(index,"on"), index==0, null, null); this.index=index; }
+        @Override boolean locked(){ return !a.unlock.on()&&index>=FREE_TABS; }
         @Override void act(int k){ super.act(k); syncSubs(); }
     }
     class MenuFlag extends Item {
@@ -431,7 +439,8 @@ class LauncherSettings {
         final String key; final String[] labels;
         Cycle(String label, String key, String[] labels){ super(label); this.key=key; this.labels=labels; }
         /** Saved index; missing or out of range = 0 (the default). */
-        int index(){ return Theme.index(a.prefs().getInt(key, 0), labels.length); }
+        int index(){ return Theme.effective(key,a.prefs().getInt(key, 0),labels.length,a.unlock.on()); }
+        @Override boolean locked(){ return !a.unlock.on()&&(Theme.PREF_THEME.equals(key)||Theme.PREF_ACCENT.equals(key)); }
         String current(){ return labels[index()]; }
         @Override void act(int k){ int n=labels.length; a.prefs().edit().putInt(key, (index()+(k==KeyEvent.KEYCODE_DPAD_LEFT?n-1:1))%n).apply(); invalidate(); applyLive(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ drawChoice(c, w, h, fo, current()); }
@@ -471,6 +480,7 @@ class LauncherSettings {
         final java.util.function.Consumer<Runnable> step;
         PinLink(String label, java.util.function.Consumer<Runnable> step){ super(label); this.step=step; }
         @Override String text(){ return ""; }
+        @Override boolean locked(){ return !a.unlock.on(); }
         @Override void open(){ step.accept(LauncherSettings.this::pinChanged); }
     }
     /** Hidden apps list row (icon, name): Centre shows the app again; focused, it hints "Show". */
@@ -502,8 +512,9 @@ class LauncherSettings {
         @Override void value(Canvas c, float w, float h, boolean fo){ if (current) drawRight(c, w, h, fo, CHECK); }
     }
     class WallpaperChoice extends Item {
-        final String src; final boolean current;
-        WallpaperChoice(WallpaperController.Source source){super(source.label);src=source.pkg;current=source.current;}
+        final String src; final boolean current,locked;
+        WallpaperChoice(WallpaperController.Source source){super(source.label);src=source.pkg;current=source.current;locked=source.locked;}
+        @Override boolean locked(){ return locked; }
         @Override void act(int k){if(!ok(k))return;if(WallpaperController.PHOTO.equals(src)){a.wallpaper.pickPhoto();return;}a.wallpaper.setSource(src);closeSub();}
         @Override void value(Canvas c,float w,float h,boolean fo){if(current)drawRight(c,w,h,fo,CHECK);}
     }

@@ -48,6 +48,7 @@ class SettingsController {
         @Override protected void onFocusChanged(boolean f, int d, Rect r){ super.onFocusChanged(f,d,r); invalidate(); }
         /** v107: sub-rows (a pill's Name/Shows) are drawn slightly dimmer. */
         boolean sub;
+        boolean locked(){ return false; }
         android.graphics.drawable.Drawable leading;
         void drawLeading(Canvas c,float x,float y,float box){
             int iw=leading.getIntrinsicWidth(), ih=leading.getIntrinsicHeight();
@@ -63,7 +64,7 @@ class SettingsController {
             float left=a.p(PAD);
             if (leading!=null){ int d=a.p(26); drawLeading(c,left,(h-d)/2f,d); left+=a.p(34); }
             c.drawText(label, left, baseline(h), pt);
-            value(c, w, h, fo);
+            if(locked()) drawLock(c,w,h,fo); else value(c, w, h, fo);
             c.restoreToCount(alpha);
         }
         /** Focused row pill: white, or lightly tinted by the accent (Theme.rowFocus). */
@@ -84,6 +85,12 @@ class SettingsController {
         float drawChoice(Canvas c, float w, float h, boolean fo, String s){
             String v=fit(s, w);
             return drawRight(c, w, h, fo, fo?PREV+v+NEXT:v);
+        }
+        void drawLock(Canvas c,float w,float h,boolean fo){
+            pt.setColor(fo?FG_FOCUS:VALUE); pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(a.p(1.2f));
+            float x=w-a.p(PAD)-a.p(10), y=h/2f, r=a.p(3f);
+            c.drawArc(x-r,y-r*1.8f,x+r,y+r*0.4f,180,180,false,pt);
+            pt.setStyle(Paint.Style.FILL); c.drawRoundRect(x-r-a.p(1f),y-a.p(1f),x+r+a.p(1f),y+a.p(5f),a.p(1f),a.p(1f),pt);
         }
     }
 

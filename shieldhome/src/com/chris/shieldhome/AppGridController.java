@@ -411,7 +411,7 @@ class AppGridController {
             rows.add(pinRow(app));
             rows.add(new MenuRow(R.drawable.ic_menu_folder, "Move to Folder", ()->folderPicker(anchor, app)));
         }
-        rows.add(new MenuRow(R.drawable.ic_menu_hide, "Hide App", ()->hideApp(app, idx)));
+        rows.add(new MenuRow(R.drawable.ic_menu_hide, "Hide App", ()->{ if(!a.unlock.on()){closeMenu();a.unlock.buy();}else hideApp(app, idx); }));
         Runnable info=()->{ closeMenu(); try { this.a.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+app[0])).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e){} };
         rows.add(new MenuRow(R.drawable.ic_menu_stop, "Force Stop", info));
         rows.add(new MenuRow(R.drawable.ic_menu_info, "App Info", info));

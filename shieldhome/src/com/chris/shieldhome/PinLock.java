@@ -50,7 +50,7 @@ class PinLock {
     boolean matches(String pin){ return hash(pin, a.prefs().getString(PREF_SALT, "")).equals(a.prefs().getString(PREF_HASH, "")); }
 
     /** Runs then at once, or after the right PIN when "Lock hidden apps" is on, a PIN is set and nothing was unlocked since the settings panel opened. */
-    void gate(Runnable then){ if (!isSet() || unlocked || !a.prefs().getBoolean(PREF_LOCK_HIDDEN, false)) then.run(); else verify(ENTER, then); }
+    void gate(Runnable then){ if (!a.unlock.on() || !isSet() || unlocked || !a.prefs().getBoolean(PREF_LOCK_HIDDEN, false)) then.run(); else verify(ENTER, then); }
     void verify(String prompt, Runnable then){ ask(prompt, p->{ if (!matches(p)) return WRONG; unlocked=true; then.run(); return null; }); }
     /** Set PIN: the new PIN twice, then saved; done runs after. */
     void choose(Runnable done){ ask(NEW, p1->{ ask(CONFIRM, p2->{ if (!p2.equals(p1)) return MISMATCH; save(p2); done.run(); return null; }); return null; }); }

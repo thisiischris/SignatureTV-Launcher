@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and signs Shield Home (shieldhome/) into ./shieldhome.apk.
+# Builds and signs Shield Home with pinned Maven libraries and R8 shrinking.
 #
 # SHARED SCRIPT: runs unchanged in Grok's Linux sandbox AND on Windows (Git Bash).
 # Keep it portable: no hardcoded /workspace paths, no `zip`, call SDK tools via `tool`.
@@ -31,6 +31,11 @@ B="$SDK/build-tools/36.0.0"
 P="$SDK/platforms/android-36/android.jar"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
 
 AAB=0; INSTALL=0
 for arg in "$@"; do
@@ -74,20 +79,63 @@ fi
 export SHIELDHOME_KEYSTORE_PASS
 
 cd "$SRC"
-rm -rf out && mkdir -p out/cls out/dex
+rm -rf out && mkdir -p out/cls out/dex out/lib
+
+# Resolve pinned Maven artifacts, then unpack AARs and collect compile/resource inputs.
+LIB_JARS=(); LIB_RES_ARGS=(); EXTRA_PACKAGES=(); R8_RULES=()
+M2="$REPO/../tools/m2"
+while read -r coordinate digest; do
+  case "$coordinate" in ''|\#*) continue ;; esac
+  IFS=: read -r group artifact version ext <<< "$coordinate"
+  file="$artifact-$version.$ext"
+  artifact_file="$M2/$file"
+  if [ ! -f "$artifact_file" ]; then
+    mkdir -p "$M2"
+    path="${group//.//}/$artifact/$version/$file"
+    curl -fsSL -o "$artifact_file.part" "https://dl.google.com/android/maven2/$path" || \
+      curl -fsSL -o "$artifact_file.part" "https://repo1.maven.org/maven2/$path" || die "download failed: $coordinate"
+    mv "$artifact_file.part" "$artifact_file"
+  fi
+  [ "$(sha256 "$artifact_file")" = "$digest" ] || die "SHA-256 mismatch: $coordinate"
+  if [ "$ext" = jar ]; then
+    LIB_JARS+=("$artifact_file")
+  else
+    libdir="out/lib/$artifact"
+    mkdir -p "$libdir"
+    (cd "$libdir" && jar xf "$artifact_file")
+    [ ! -f "$libdir/classes.jar" ] || LIB_JARS+=("$SRC/$libdir/classes.jar")
+    if [ -d "$libdir/libs" ]; then
+      for jarfile in "$libdir"/libs/*.jar; do [ -f "$jarfile" ] && LIB_JARS+=("$SRC/$jarfile"); done
+    fi
+    [ ! -f "$libdir/proguard.txt" ] || R8_RULES+=("$SRC/$libdir/proguard.txt")
+    if [ -d "$libdir/res" ] && [ -n "$(find "$libdir/res" -type f -print -quit)" ]; then
+      tool aapt2 compile --dir "$libdir/res" -o "out/lib/$artifact.zip"
+      LIB_RES_ARGS+=("-R" "out/lib/$artifact.zip")
+      package="$(sed -nE 's/.*package="([^"]+)".*/\1/p' "$libdir/AndroidManifest.xml" | head -1)"
+      [ -z "$package" ] || EXTRA_PACKAGES+=("$package")
+    fi
+  fi
+done < libs.txt
 
 tool aapt2 compile --dir res -o out/res.zip
-tool aapt2 link -o out/base.apk -I "$P" --manifest AndroidManifest.xml out/res.zip --java out/gen --custom-package com.chris.shieldhome
+# Share this exact library-resource argument list between APK and bundle links.
+LINK_LIB_ARGS=("${LIB_RES_ARGS[@]}")
+EXTRA_ARGS=(); [ ${#EXTRA_PACKAGES[@]} -eq 0 ] || EXTRA_ARGS=(--extra-packages "$(IFS=:; echo "${EXTRA_PACKAGES[*]}")")
+tool aapt2 link -o out/base.apk -I "$P" --manifest AndroidManifest.xml out/res.zip "${LINK_LIB_ARGS[@]}" --auto-add-overlay --java out/gen --custom-package com.chris.shieldhome "${EXTRA_ARGS[@]}" --proguard out/aapt-rules.txt
 
 # Compile; hide javac's obsolete-target noise but still fail on real errors.
-if ! javac -g:none -source 8 -target 8 -nowarn -cp "$P" -d out/cls $(find src out/gen -name '*.java') > out/javac.log 2>&1; then
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CP_SEP=';' ;; *) CP_SEP=':' ;; esac
+CP="$P"; for libjar in "${LIB_JARS[@]}"; do CP="$CP$CP_SEP$libjar"; done
+if ! javac -g:none -source 8 -target 8 -nowarn -cp "$CP" -d out/cls $(find src out/gen -name '*.java') > out/javac.log 2>&1; then
   cat out/javac.log >&2
   die "javac failed"
 fi
 grep -v -i -e warn -e Note out/javac.log || true
 
 (cd out/cls && jar cf ../c.jar .)
-tool d8 --release --min-api 26 --lib "$P" --output out/dex out/c.jar
+R8_ARGS=(--release --min-api 26 --lib "$P" --output out/dex --pg-conf proguard-rules.pro --pg-conf out/aapt-rules.txt)
+for rule in "${R8_RULES[@]}"; do R8_ARGS+=(--pg-conf "$rule"); done
+java -cp "$B/lib/d8.jar" com.android.tools.r8.R8 "${R8_ARGS[@]}" out/c.jar "${LIB_JARS[@]}"
 
 # Add classes.dex with aapt (ships in build-tools on every OS; replaces `zip`).
 cp out/base.apk out/u.apk
@@ -114,11 +162,6 @@ BT="${BUNDLETOOL_JAR:-$REPO/../tools/bundletool-all-$BUNDLETOOL_VERSION.jar}"
 VERSION_NAME="$(sed -nE 's/.*android:versionName="([^"]+)".*/\1/p' AndroidManifest.xml | head -1)"
 OUT_AAB="${SHIELDHOME_AAB:-$REPO/../signature-tv-$VERSION_NAME.aab}"
 
-sha256() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
-  else shasum -a 256 "$1" | cut -d' ' -f1; fi
-}
-
 if [ ! -f "$BT" ]; then
   command -v curl >/dev/null 2>&1 || die "bundletool not found at $BT and curl is missing"
   mkdir -p "$(dirname "$BT")"
@@ -132,7 +175,7 @@ cd "$SRC"
 B_DIR=out/bundle
 rm -rf "$B_DIR" && mkdir -p "$B_DIR/mod/base/manifest" "$B_DIR/mod/base/dex"
 # Proto-format resources and manifest (what a bundle stores).
-tool aapt2 link --proto-format -o "$B_DIR/proto.apk" -I "$P" --manifest AndroidManifest.xml out/res.zip
+tool aapt2 link --proto-format -o "$B_DIR/proto.apk" -I "$P" --manifest AndroidManifest.xml out/res.zip "${LINK_LIB_ARGS[@]}" --auto-add-overlay --custom-package com.chris.shieldhome "${EXTRA_ARGS[@]}"
 # Unpack with jar (portable, replaces unzip) and move into base-module layout.
 (cd "$B_DIR" && jar xf proto.apk)
 mv "$B_DIR/AndroidManifest.xml" "$B_DIR/mod/base/manifest/AndroidManifest.xml"
