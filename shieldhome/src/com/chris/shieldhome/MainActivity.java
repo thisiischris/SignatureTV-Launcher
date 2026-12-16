@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
         searchDim = new SearchDimController(this);
         grid = new AppGridController(this);
         settings = new SettingsController(this);
+        launcher = new LauncherSettings(this);
         wallpaper = new WallpaperController(this);
         layout = new HomeLayout(this);
         prefs().edit().remove("heromode").remove("featured").apply(); // v9: card mode removed
@@ -67,6 +68,7 @@ public class MainActivity extends Activity {
         layout.build();
         wallpaper.build();
         settings.build();
+        launcher.build();
         IntentFilter pf = new IntentFilter(); pf.addAction(Intent.ACTION_PACKAGE_REMOVED); pf.addAction(Intent.ACTION_PACKAGE_ADDED); pf.addAction(Intent.ACTION_PACKAGE_CHANGED); pf.addDataScheme("package");
         if (Build.VERSION.SDK_INT>=33) registerReceiver(pkgRx, pf, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(pkgRx, pf);
     }
@@ -109,6 +111,7 @@ public class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean has){ super.onWindowFocusChanged(has); if (!has && dimSlide) closeDimSlide(); }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         if (settings.open) return settings.key(e);
+        if (launcher.open) return launcher.key(e);
         if (dimSlide) return grid.dimSlideKey(e);
         if (appMenu!=null) return grid.menuKey(e);
         // v17: in edit mode a long-press on a home row tile does nothing (no drag, no click on release)
@@ -139,10 +142,14 @@ public class MainActivity extends Activity {
     void closeSearchField(){ searchDim.closeSearchField(); }
     void collapseSearch(){ searchDim.collapseSearch(); }
 
-    void tick(){ timeLabel=new SimpleDateFormat("h:mm a", Locale.US).format(new Date()); setStatus(); h.postDelayed(this::tick, 15000); }
-    /** Weather and time in one pill, separated by a middle dot; time alone until weather arrives. */
+    static final String CLOCK_12="h:mm a", CLOCK_24="H:mm";
+    void tick(){ showTime(); h.postDelayed(this::tick, 15000); }
+    void showTime(){ timeLabel=new SimpleDateFormat(launcher.clock24()?CLOCK_24:CLOCK_12, Locale.US).format(new Date()); setStatus(); }
+    /** Weather and time in one pill, separated by a middle dot; time alone until weather arrives or when weather is off in Launcher settings. */
     static final String STATUS_SEP="  \u00B7  ";
-    void setStatus(){ setPill(statusPill, wxLabel.isEmpty()?timeLabel:wxLabel+STATUS_SEP+timeLabel); }
+    void setStatus(){ setPill(statusPill, wxLabel.isEmpty() || !launcher.weatherOn()?timeLabel:wxLabel+STATUS_SEP+timeLabel); }
+    /** v104: Launcher settings closed: re-apply the status pill and the tab bar. */
+    void applyLauncher(){ showTime(); showWeather(); applyTabs(); refreshCards(); }
     int pillTextW(PillView v, String s){
         boolean cta=v==heroBtn; Paint pt=new Paint(); pt.setTextSize(p(cta?14:12)); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         float extra=cta?p(39):p(24);
@@ -340,15 +347,7 @@ public class MainActivity extends Activity {
         if (tab==0) cards.prewarmSoon(); // v96: build the Live TV row while idle so the first switch is instant
     }
     boolean playNextOn(){ return wnPickCache!=null && !wnPickCache.isEmpty(); }
-    void applyTabs(){
-        boolean pn=playNextOn();
-        if (tabBar!=null) tabBar.showPlay(pn);
-        if (!pn){
-            if (tab==0) tab=1;
-            if (tabPlay!=null && tabPlay.hasFocus() && tabLive!=null) tabLive.requestFocus();
-        }
-        if (tabBar!=null) tabBar.slide(false);
-    }
+    void applyTabs(){ if (tabBar!=null) tabBar.apply(playNextOn()); }
     void resetCardRow(){ cards.resetCardRow(); }
     void updateCardAlphas(){ cards.updateCardAlphas(); }
     void refreshCards(){ cards.refreshCards(); }
@@ -359,7 +358,7 @@ public class MainActivity extends Activity {
 
     // ---------- v6: quick settings, featured toggle, dimmer, weather ----------
     PillView searchV, speakV, typeV; LinearLayout searchSplit; EditText searchField; TextView heroLabel;
-    SettingsController settings; WallpaperController wallpaper;
+    SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher;
     PillView gear, dimBar, heroBtn, statusPill; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim; HeroDots heroDots;
     float dimFill;
     int dimPct(){ return searchDim.dimPct(); }
@@ -392,6 +391,6 @@ public class MainActivity extends Activity {
         else if (code>=80&&code<=82) ic="\uD83C\uDF26\uFE0F";
         else if (code==85||code==86) ic="\uD83C\uDF28\uFE0F";
         else ic="\u26C8\uFE0F";
-        wxLabel=ic+" "+prefs().getInt("wx_t",0)+"\u00B0F"; setStatus();
+        wxLabel=ic+" "+launcher.temp(prefs().getInt("wx_t",0)); setStatus();
     }
 }

@@ -17,10 +17,7 @@ class SettingsController {
     static final float PANEL_BLEED=12f;
     /** Menu icon hands off to the morph: fades out over the first ICON_FADE_T of the panel's t while growing by ICON_MORPH_SCALE; driven by t so it rides the spring both ways. */
     static final float ICON_FADE_T=0.35f, ICON_MORPH_SCALE=0.6f;
-    /** Data-source credit under the rows (MET Norway licence attribution); not focusable. */
-    static final String CREDIT="Weather data from MET Norway";
-    static final float CREDIT_H=18f, CREDIT_TEXT=8.5f;
-    static final int CREDIT_COLOR=Color.argb(110,255,255,255);
+    static final int PANEL_FILL=Color.argb(140,60,58,75), PANEL_EDGE=Color.argb(40,255,255,255);
     static final Interpolator OPEN_EASE=new OvershootInterpolator(OPEN_OVERSHOOT), CLOSE_EASE=new PathInterpolator(0.4f,0f,0.2f,1f);
     final MainActivity a;
     /** Posted, so a transient focus hop (e.g. Search handing focus to its voice half while it splits) settles before we decide. */
@@ -29,7 +26,7 @@ class SettingsController {
     void postSync(){ a.h.removeCallbacks(syncR); a.h.post(syncR); }
     /** Target visibility of the icon (not its mid-animation alpha), so a hide in flight can be reversed. */
     boolean iconShown;
-    PillView icon; Panel panel; ToggleRow heroRow, wallRow; ValueAnimator morph; boolean open;
+    PillView icon; Panel panel; ToggleRow heroRow, wallRow; Row[] rows; ValueAnimator morph; boolean open;
     SettingsController(MainActivity a){ this.a=a; }
 
     boolean heroOn(){ return a.prefs().getBoolean(PREF_HERO, true); }
@@ -42,18 +39,15 @@ class SettingsController {
         a.root.addView(icon, a.lp(a.p(ICON_D), a.p(ICON_D), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(ICON_Y), 0, 0));
         panel=new Panel(); panel.setVisibility(View.GONE);
         heroRow=new ToggleRow("Featured", PREF_HERO); wallRow=new ToggleRow("Wallpaper", PREF_WALL);
+        rows=new Row[]{heroRow, wallRow, new LinkRow()};
         int rw=a.p(PANEL_W-2*PANEL_PAD);
-        panel.addView(heroRow, a.lp(rw, a.p(ROW_H), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(PANEL_PAD), 0, 0));
-        panel.addView(wallRow, a.lp(rw, a.p(ROW_H), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(PANEL_PAD+ROW_H+ROW_GAP), 0, 0));
-        TextView credit=new TextView(a); credit.setText(CREDIT); credit.setTextColor(CREDIT_COLOR); credit.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, a.p(CREDIT_TEXT));
-        credit.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); credit.setGravity(Gravity.CENTER); credit.setFocusable(false); credit.setIncludeFontPadding(false);
-        panel.addView(credit, a.lp(rw, a.p(CREDIT_H), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(PANEL_PAD+2*ROW_H+ROW_GAP), 0, 0));
+        for (int i=0;i<rows.length;i++) panel.addView(rows[i], a.lp(rw, a.p(ROW_H), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(PANEL_PAD+i*(ROW_H+ROW_GAP)), 0, 0));
         a.root.addView(panel, a.lp(a.p(PANEL_W+2*PANEL_BLEED), a.p(panelH()+PANEL_BLEED), Gravity.TOP|Gravity.CENTER_HORIZONTAL, 0, a.p(ICON_Y), 0, 0));
         a.root.getViewTreeObserver().addOnGlobalFocusChangeListener(focusL);
         if (heroOn() && wallOn()) a.prefs().edit().putBoolean(PREF_WALL, false).apply(); // load: keep hero_on, drop wallpaper
         applyHero();
     }
-    float panelH(){ return 2*PANEL_PAD+2*ROW_H+ROW_GAP+CREDIT_H; }
+    float panelH(){ return 2*PANEL_PAD+rows.length*ROW_H+(rows.length-1)*ROW_GAP; }
 
     /** Icon shows while Play Now (featured card on; kept on purpose so the menu is visible with the featured card selected), the wallpaper lock, the icon, or anything in the top bar (dim pill, Search and its halves) has focus. It is reached by pressing Right from Search. */
     void syncIcon(){
@@ -102,14 +96,14 @@ class SettingsController {
         morph.start();
     }
 
-    /** While open the panel owns the d-pad: Up/Down between rows, Centre toggles, Back collapses into the icon. */
+    /** While open the panel owns the d-pad: Up/Down between rows, Centre toggles (or opens Launcher settings), Back collapses into the icon. */
     boolean key(KeyEvent e){
         int k=e.getKeyCode();
         if (k==KeyEvent.KEYCODE_BACK){ if (e.getAction()==KeyEvent.ACTION_UP) closePanel(); return true; }
         if (k==KeyEvent.KEYCODE_DPAD_CENTER || k==KeyEvent.KEYCODE_ENTER) return a.superDispatchKey(e);
         if (e.getAction()==KeyEvent.ACTION_DOWN){
-            if (k==KeyEvent.KEYCODE_DPAD_UP) heroRow.requestFocus();
-            else if (k==KeyEvent.KEYCODE_DPAD_DOWN) wallRow.requestFocus();
+            int i=java.util.Arrays.asList(rows).indexOf(a.getCurrentFocus());
+            if (k==KeyEvent.KEYCODE_DPAD_UP || k==KeyEvent.KEYCODE_DPAD_DOWN) rows[Math.max(0, Math.min(rows.length-1, i+(k==KeyEvent.KEYCODE_DPAD_DOWN?1:-1)))].requestFocus();
         }
         return true;
     }
@@ -135,7 +129,7 @@ class SettingsController {
     class Panel extends FrameLayout {
         float t; final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG), edge=new Paint(Paint.ANTI_ALIAS_FLAG); final RectF r=new RectF();
         Panel(){ super(a); setWillNotDraw(false); setClipChildren(false);
-            fill.setColor(Color.argb(140,60,58,75)); edge.setStyle(Paint.Style.STROKE); edge.setStrokeWidth(1); edge.setColor(Color.argb(40,255,255,255)); }
+            fill.setColor(PANEL_FILL); edge.setStyle(Paint.Style.STROKE); edge.setStrokeWidth(1); edge.setColor(PANEL_EDGE); }
         void setT(float v){ t=v; float ra=Math.max(0f,Math.min(1f,(v-ROWS_IN_AT)/(1f-ROWS_IN_AT))); for (int i=0;i<getChildCount();i++) getChildAt(i).setAlpha(ra); setAlpha(Math.min(1f, v*4f)); invalidate(); }
         @Override protected void onDraw(Canvas c){
             float bl=a.p(PANEL_BLEED), w=getWidth()-2*bl, h=getHeight()-bl, iw=a.p(ICON_D), ix=(w-iw)/2f;
@@ -147,25 +141,49 @@ class SettingsController {
         }
     }
 
-    /** Pill row: label + switch; focused row gets the quick-menu white pill highlight. */
-    class ToggleRow extends View {
-        static final float SW_W=30f, SW_H=16f, LABEL=12f, PAD=14f;
-        final String label, key; boolean on; final Paint pt=new Paint(Paint.ANTI_ALIAS_FLAG);
-        { pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); }
-        ToggleRow(String label, String key){ super(a); this.label=label; this.key=key; setFocusable(true); setClickable(true); setOnClickListener(v->toggle(key)); }
-        void sync(){ on=a.prefs().getBoolean(key, PREF_HERO.equals(key)); invalidate(); }
+    /** Panel row (v104: shared with Launcher settings): label on the left, value() on the right; focused row gets the quick-menu white pill highlight. */
+    abstract static class Row extends View {
+        static final float SW_W=30f, SW_H=16f, LABEL=12f, PAD=14f, VALUE_MAX=0.5f;
+        static final int FG_FOCUS=Color.rgb(22,22,30), VALUE=Color.argb(170,255,255,255);
+        static final String CHEVRON="\u203A", PREV="\u2039  ", NEXT="  \u203A";
+        final MainActivity a; final String label; final android.text.TextPaint pt=new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        Row(MainActivity a, String label){ super(a); this.a=a; this.label=label; setFocusable(true); setClickable(true); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); }
+        abstract void value(Canvas c, float w, float h, boolean fo);
         @Override protected void onFocusChanged(boolean f, int d, Rect r){ super.onFocusChanged(f,d,r); invalidate(); }
         @Override protected void onDraw(Canvas c){
             float w=getWidth(), h=getHeight(); boolean fo=isFocused();
             if (fo){ pt.setColor(Color.argb(240,255,255,255)); c.drawRoundRect(0,0,w,h,h/2,h/2,pt); }
-            int fg=fo?Color.rgb(22,22,30):Color.WHITE;
-            pt.setColor(fg); pt.setTextSize(a.p(LABEL));
-            Paint.FontMetrics fm=pt.getFontMetrics(); c.drawText(label, a.p(PAD), h/2-(fm.ascent+fm.descent)/2, pt);
+            pt.setColor(fo?FG_FOCUS:Color.WHITE); pt.setTextSize(a.p(LABEL));
+            c.drawText(label, a.p(PAD), baseline(h), pt);
+            value(c, w, h, fo);
+        }
+        float baseline(float h){ Paint.FontMetrics fm=pt.getFontMetrics(); return h/2-(fm.ascent+fm.descent)/2; }
+        void drawSwitch(Canvas c, float w, float h, boolean on, boolean fo){
             float sw=a.p(SW_W), sh=a.p(SW_H), sx=w-a.p(PAD)-sw, sy=(h-sh)/2;
             pt.setColor(on?Color.rgb(52,199,89):(fo?Color.argb(60,22,22,30):Color.argb(70,255,255,255)));
             c.drawRoundRect(sx, sy, sx+sw, sy+sh, sh/2, sh/2, pt);
             float kr=sh/2-a.p(2), kx=on?sx+sw-sh/2:sx+sh/2;
             pt.setColor(Color.WHITE); c.drawCircle(kx, sy+sh/2, kr, pt);
         }
+        void drawRight(Canvas c, float w, float h, boolean fo, String s){ pt.setColor(fo?FG_FOCUS:VALUE); c.drawText(s, w-a.p(PAD)-pt.measureText(s), baseline(h), pt); }
+        /** Choice value, ellipsized to VALUE_MAX of the row; focused rows add ‹ › to hint Left/Right. */
+        void drawChoice(Canvas c, float w, float h, boolean fo, String s){
+            String v=android.text.TextUtils.ellipsize(s, pt, w*VALUE_MAX, android.text.TextUtils.TruncateAt.END).toString();
+            drawRight(c, w, h, fo, fo?PREV+v+NEXT:v);
+        }
+    }
+
+    /** Toggle row: label + switch. */
+    class ToggleRow extends Row {
+        final String key; boolean on;
+        ToggleRow(String label, String key){ super(SettingsController.this.a, label); this.key=key; setOnClickListener(v->toggle(key)); }
+        void sync(){ on=a.prefs().getBoolean(key, PREF_HERO.equals(key)); invalidate(); }
+        @Override void value(Canvas c, float w, float h, boolean fo){ drawSwitch(c, w, h, on, fo); }
+    }
+
+    /** v104: opens Launcher settings (the panel collapses first); a chevron instead of a switch. */
+    class LinkRow extends Row {
+        LinkRow(){ super(SettingsController.this.a, "Launcher settings"); setOnClickListener(v->{ closePanel(); a.launcher.show(); }); }
+        @Override void value(Canvas c, float w, float h, boolean fo){ drawRight(c, w, h, fo, CHEVRON); }
     }
 }

@@ -220,7 +220,7 @@ class FocusController {
             else if (a.searchV != null && a.searchV.getVisibility() == View.VISIBLE) o.add(a.searchV);
             if (a.settings.icon != null) o.add(a.settings.icon); // menu sits at the end of the top-bar row (Right from Search)
         } else if (sec == 1) { if (a.heroShown() && a.heroBtn != null) o.add(a.heroBtn); else if (a.wallpaper.lockShown()) o.add(a.wallpaper.lock); }
-        else if (sec == 2) { if (a.tabPlay.getVisibility()==View.VISIBLE) o.add(a.tabPlay); o.add(a.tabLive); }
+        else if (sec == 2) { for (int i = 0; i < a.tabBar.getChildCount(); i++) addVisibleFocusable(o, a.tabBar.getChildAt(i)); }
         else if (sec == 3) {
             for (int i = 0; i < a.cardRow.getChildCount(); i++) {
                 View c = a.cardRow.getChildAt(i);
@@ -258,7 +258,7 @@ class FocusController {
             if (x == a.gear || x == a.searchV || x == a.speakV || x == a.typeV || x == a.searchField) return 0;
             if (x == a.settings.icon) return 0;
             if (x == a.heroG || x == a.wallpaper.lock) return 1;
-            if (x == a.tabPlay || x == a.tabLive) return 2;
+            if (x.getParent() == a.tabBar) return 2;
             if (x.getParent() == a.cardRow) return 3;
             if (x.getParent() == a.homeGrid) return 4 + a.homeGrid.indexOfChild(x) / 6;
         }
@@ -283,7 +283,7 @@ class FocusController {
         if (it.isEmpty()) return null;
         return it.get(Math.min(savedIdx, it.size() - 1));
     }
-    View tabV() { return a.tab == 0 && a.tabPlay.getVisibility()==View.VISIBLE ? a.tabPlay : a.tabLive; }
+    View tabV() { return a.tabBar.hi(); }
     View topTarget() { return a.searchOpen && a.speakV!=null ? a.speakV : (a.searchV!=null && a.searchV.getVisibility()==View.VISIBLE ? a.searchV : a.gear); }
 
     View navTarget(View f, int sec, boolean up) {
@@ -315,6 +315,7 @@ class FocusController {
         if (v == a.heroG || v == a.heroBtn) return "hero";
         if (v == a.tabPlay) return "tabPlay";
         if (v == a.tabLive) return "tabLive";
+        if (v.getParent() == a.tabBar) return "tab" + a.tabBar.indexOfChild(v);
         if (v.getParent() == a.cardRow) return "card" + a.cardRow.indexOfChild(v);
         if (v.getParent() == a.homeGrid) return "app" + a.homeGrid.indexOfChild(v);
         return v.getClass().getSimpleName();
