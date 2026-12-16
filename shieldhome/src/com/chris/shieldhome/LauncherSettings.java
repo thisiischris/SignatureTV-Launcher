@@ -9,9 +9,9 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import java.util.*;
 
-/** Launcher settings page, opened from the top bar and shown over a translucent scrim so the launcher stays visible behind.
+/** Launcher settings panel, opened from the top bar over the launcher.
  *  Owns the d-pad while open: Up/Down between rows, Left/Right or Centre change a switch/choice, Centre on a pill's name or source opens the rename field
- *  or the source picker in place of the page; Back closes that, then Back returns home (focus back on the settings button) and applies the changes.
+ *  or the source picker in place of the panel; Back closes that, then Back returns home (focus back on the settings button).
  *  Defaults match the pre-settings behaviour. */
 class LauncherSettings {
     static final String PREF_TEMP_C="temp_c", PREF_CLOCK_24="clock_24", PREF_WX="show_wx";
@@ -22,10 +22,12 @@ class LauncherSettings {
     static final String PILL_DEFAULT=SegBar.LIVE;
     static final int NAME_MAX=20;
     static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
-    static final float W=300f, TITLE=13f, TITLE_H=34f, EDGE=16f; // EDGE: min gap to the screen top/bottom; taller panels scroll
-    static final long FADE_MS=200;
-    /** Scrim over the launcher, and the panel fill (more opaque than the quick menu's so the rows stay readable over the home screen). */
-    static final int SCRIM=Color.argb(140,0,0,0), FILL=Color.argb(225,40,38,52);
+    static final float W=300f, TITLE=13f, TITLE_H=34f;
+    static final float HEADER_H=58f, HEADER_PAD=18f, HEADER_ICON=26f, HEADER_GAP=10f, HEADER_TITLE=16f;
+    static final long SLIDE_MS=240;
+    static final android.view.animation.Interpolator SLIDE_EASE=new android.view.animation.PathInterpolator(0.2f,0f,0f,1f);
+    static final int HEADER_TITLE_COLOR=Color.rgb(245,245,250), HEADER_DIVIDER=Color.argb(32,255,255,255);
+    static final int FILL=SettingsController.PANEL_FILL;
     /** Marks the current choice in the source picker. */
     static final String CHECK="✓";
     /** Data-source credit under the rows (MET Norway licence attribution); not focusable. */
@@ -36,7 +38,7 @@ class LauncherSettings {
     static boolean ok(int k){ return k==KeyEvent.KEYCODE_DPAD_CENTER || k==KeyEvent.KEYCODE_ENTER; }
     final MainActivity a; final List<Item> items=new ArrayList<>(), subRows=new ArrayList<>();
     FrameLayout screen; ScrollView page; boolean open;
-    /** Open sub-dialog (source picker or rename field) shown in place of the page, the row that opened it, and the rename field; null when none. */
+    /** Open sub-dialog (source picker or rename field) shown in place of the list, the row that opened it, and the rename field; null when none. */
     LinearLayout sub; Item subFrom; EditText field;
     LauncherSettings(MainActivity a){ this.a=a; }
 
@@ -60,22 +62,44 @@ class LauncherSettings {
     }
 
     void build(){
-        screen=new FrameLayout(a); screen.setBackgroundColor(SCRIM); screen.setVisibility(View.GONE);
-        LinearLayout panel=panel("Launcher settings");
+        screen=new FrameLayout(a); screen.setBackgroundColor(Color.TRANSPARENT); screen.setVisibility(View.GONE);
+        LinearLayout panel=new LinearLayout(a); panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(a.p(SettingsController.PANEL_PAD), 0, a.p(SettingsController.PANEL_PAD), 0);
+        GradientDrawable panelBg=new GradientDrawable(); panelBg.setColor(FILL);
+        float radius=a.p(SettingsController.PANEL_R); panelBg.setCornerRadii(new float[]{0,0,radius,radius,radius,radius,0,0});
+        panel.setBackground(panelBg);
+        addHeader(panel);
         items.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
         items.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         items.add(new Flag("Show weather", PREF_WX, true, null, null));
-        addRows(panel, items);
-        PillToggle t=new PillToggle(); items.add(t); addRow(panel, t, false);
-        for (Item sub: new Item[]{new Name(), new App()}){ items.add(sub); t.subs.add(sub); addRow(panel, sub, true); }
+        // Keep the brand header fixed while only the settings rows scroll.
+        LinearLayout rows=new LinearLayout(a); rows.setOrientation(LinearLayout.VERTICAL);
+        addRows(rows, items);
+        PillToggle t=new PillToggle(); items.add(t); addRow(rows, t, false);
+        for (Item sub: new Item[]{new Name(), new App()}){ items.add(sub); t.subs.add(sub); addRow(rows, sub, true); }
         syncSubs();
         TextView credit=a.text(CREDIT, CREDIT_TEXT, CREDIT_COLOR, "sans-serif"); credit.setGravity(Gravity.CENTER); credit.setFocusable(false);
-        panel.addView(credit, new LinearLayout.LayoutParams(-1, a.p(CREDIT_H)));
-        page=scroll(panel);
-        screen.addView(page, centred());
+        rows.addView(credit, new LinearLayout.LayoutParams(-1, a.p(CREDIT_H)));
+        page=scroll(rows);
+        panel.addView(page, new LinearLayout.LayoutParams(-1, 0, 1f));
+        FrameLayout host=new FrameLayout(a); host.addView(panel, new FrameLayout.LayoutParams(-1,-1));
+        View edge=new View(a); edge.setBackgroundColor(HEADER_DIVIDER);
+        host.addView(edge, a.lp(a.p(1), -1, Gravity.RIGHT|Gravity.TOP, 0, 0, 0, 0));
+        screen.addView(host, sidePanel());
         a.root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
     }
-    /** Rounded panel with a centred title; the page and the sub-dialogs share it. */
+    void addHeader(LinearLayout into){
+        LinearLayout header=new LinearLayout(a); header.setGravity(Gravity.CENTER_VERTICAL); header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setPadding(a.p(HEADER_PAD), 0, a.p(HEADER_PAD), 0);
+        ImageView icon=new ImageView(a); icon.setImageResource(R.drawable.ic_launcher); icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        header.addView(icon, new LinearLayout.LayoutParams(a.p(HEADER_ICON), a.p(HEADER_ICON)));
+        TextView title=a.text("Signature TV", HEADER_TITLE, HEADER_TITLE_COLOR, "sans-serif-medium");
+        LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-2, -2); titleLp.leftMargin=a.p(HEADER_GAP); header.addView(title,titleLp);
+        into.addView(header,new LinearLayout.LayoutParams(-1,a.p(HEADER_H)));
+        View divider=new View(a); divider.setBackgroundColor(HEADER_DIVIDER);
+        into.addView(divider,new LinearLayout.LayoutParams(-1,a.p(1)));
+    }
+    /** Rounded panel with a centred title; the list and sub-dialogs share it. */
     LinearLayout panel(String title){
         LinearLayout p=new LinearLayout(a); p.setOrientation(LinearLayout.VERTICAL);
         int pd=a.p(SettingsController.PANEL_PAD); p.setPadding(pd, 0, pd, pd);
@@ -97,14 +121,14 @@ class LauncherSettings {
     void syncSubs(){ for (Item it: items) if (it instanceof PillToggle) for (Item s: ((PillToggle)it).subs) s.setVisibility(pillOn()?View.VISIBLE:View.GONE); }
     /** Scrolls when taller than the screen; focusing a row scrolls it into view. */
     ScrollView scroll(View content){ ScrollView s=new ScrollView(a); s.setVerticalScrollBarEnabled(false); s.addView(content); return s; }
-    FrameLayout.LayoutParams centred(){ return a.lp(a.p(W), -2, Gravity.CENTER, 0, a.p(EDGE), 0, a.p(EDGE)); }
+    FrameLayout.LayoutParams sidePanel(){ return a.lp(a.p(W), -1, Gravity.LEFT|Gravity.TOP, 0, 0, 0, 0); }
 
     void show(){
         if (open) return;
         open=true;
         refreshPillSrc();
-        screen.animate().cancel(); screen.setAlpha(0f); screen.setVisibility(View.VISIBLE); screen.bringToFront();
-        screen.animate().alpha(1f).setDuration(FADE_MS).start();
+        screen.animate().cancel(); screen.setAlpha(1f); screen.setTranslationX(-a.p(W)); screen.setVisibility(View.VISIBLE); screen.bringToFront();
+        screen.animate().translationX(0).setDuration(SLIDE_MS).setInterpolator(SLIDE_EASE).start();
         for (Item it: items) it.invalidate(); // pill sources may have changed with installs/uninstalls
         syncSubs();
         items.get(0).requestFocus();
@@ -114,13 +138,13 @@ class LauncherSettings {
         open=false;
         a.applyLauncher();
         View target=a.settingsReturnView; a.settingsReturnView=null; if (target!=null) target.requestFocus();
-        screen.animate().alpha(0f).setDuration(FADE_MS).withEndAction(()->{ if (!open) screen.setVisibility(View.GONE); }).start();
+        screen.animate().translationX(-a.p(W)).setDuration(SLIDE_MS).setInterpolator(SLIDE_EASE).withEndAction(()->{ if (!open) screen.setVisibility(View.GONE); }).start();
     }
 
-    /** Shows a sub-dialog panel in place of the page; Back (or a pick/save) returns to the row that opened it. */
+    /** Shows a sub-dialog panel in place of the settings list; Back (or a pick/save) returns to the row that opened it. */
     LinearLayout openSub(Item from, String title){
         subFrom=from; page.setVisibility(View.INVISIBLE);
-        sub=panel(title); screen.addView(sub, centred());
+        sub=panel(title); screen.addView(sub, sidePanel());
         return sub;
     }
     void closeSub(){
@@ -161,13 +185,17 @@ class LauncherSettings {
         GradientDrawable bg=new GradientDrawable(); bg.setColor(Color.WHITE); bg.setCornerRadius(a.p(SettingsController.ROW_H)/2f); field.setBackground(bg);
         field.setOnEditorActionListener((v, id, ev)->{
             if (ev==null || ev.getAction()==KeyEvent.ACTION_DOWN){
-                a.prefs().edit().putString(PILL_NAME, field.getText().toString().trim()).apply();
+                a.prefs().edit().putString(PILL_NAME, field.getText().toString().trim()).apply(); applyLive();
                 closeSub();
             }
             return true;
         });
         openSub(from, "Live TV Name").addView(field, new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H)));
         a.searchDim.showKb(field);
+    }
+
+    void applyLive(){
+        a.applyLauncher();
     }
 
     boolean key(KeyEvent e){
@@ -200,7 +228,7 @@ class LauncherSettings {
     class Flag extends Item {
         final String key, off, on; final boolean def;
         Flag(String label, String key, boolean def, String off, String on){ super(label); this.key=key; this.def=def; this.off=off; this.on=on; }
-        @Override void act(int k){ a.prefs().edit().putBoolean(key, !flag(key, def)).apply(); invalidate(); }
+        @Override void act(int k){ a.prefs().edit().putBoolean(key, !flag(key, def)).apply(); invalidate(); applyLive(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ boolean v=flag(key, def); if (off==null) drawSwitch(c, w, h, v, fo); else drawChoice(c, w, h, fo, v?on:off); }
     }
     /** Pill row that opens a sub-dialog on Centre; its value carries a › hint. */
@@ -224,11 +252,11 @@ class LauncherSettings {
         void fitDrawable(android.graphics.drawable.Drawable d,int x,int y,int w,int h){ int iw=d.getIntrinsicWidth(), ih=d.getIntrinsicHeight(); if(iw<=0||ih<=0){d.setBounds(x,y,x+w,y+h);return;} float scale=Math.min(w/(float)iw,h/(float)ih); int dw=Math.round(iw*scale), dh=Math.round(ih*scale); int l=x+(w-dw)/2,t=y+(h-dh)/2; d.setBounds(l,t,l+dw,t+dh); }
         @Override void open(){ pick(this); }
     }
-    /** Source picker row: Centre saves it for the pill and returns to the page. */
+    /** Source picker row: Centre saves it for the pill and returns to the settings list. */
     class Choice extends Item {
         final String src; boolean current;
         Choice(String src, String label){ super(label); this.src=src; leading=srcIcon(src); }
-        @Override void act(int k){ if (!ok(k)) return; a.prefs().edit().putString(PILL_SRC, src).apply(); effectivePillSrc=src; closeSub(); }
+        @Override void act(int k){ if (!ok(k)) return; a.prefs().edit().putString(PILL_SRC, src).apply(); effectivePillSrc=src; applyLive(); closeSub(); }
         @Override void value(Canvas c, float w, float h, boolean fo){ if (current) drawRight(c, w, h, fo, CHECK); }
     }
 }
