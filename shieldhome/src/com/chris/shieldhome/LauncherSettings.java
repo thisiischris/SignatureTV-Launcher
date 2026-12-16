@@ -174,11 +174,11 @@ class LauncherSettings {
     }
     String summary(Page p){
         if("General".equals(p.title)){
-            List<String> v=new ArrayList<>(Arrays.asList(clock24()?"24-hour":"12-hour", flag(PREF_TEMP_C,false)?"°C":"°F", "Weather "+(weatherOn()?"on":"off")));
+            List<String> v=new ArrayList<>(Arrays.asList(clock24()?"24-hour":"12-hour", flag(PREF_TEMP_C,false)?"°C":"°F"));
             if(clockSize()>0)v.add(CLOCK_SIZES[clockSize()]+" clock"); if(statusPlain())v.add(STATUS_STYLES[STATUS_PLAIN]+" status"); if(hourlyOn())v.add("Hourly");
             return join(v);
         }
-        if("Appearance".equals(p.title)){ List<String> v=new ArrayList<>(); for(Item it:p.rows)v.add(((Cycle)it).current()); return join(v); }
+        if("Appearance".equals(p.title)){ List<String> v=new ArrayList<>(); for(Item it:p.rows)if(it instanceof Cycle)v.add(((Cycle)it).current()); v.add("Weather "+(weatherOn()?"on":"off")); return join(v); }
         if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0; for(int i=0;i<3;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
         if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?"Wallpaper":"Off";
         if(PRIVACY.equals(p.title)) return a.folders.apps(true).size()+" hidden · PIN "+(a.pin.isSet()?"on":"off");
