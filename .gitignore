@@ -7,3 +7,4 @@ shieldhome/out/
 keystore-password.txt
 .env*
 !.env.example
+play-assets/
