@@ -20,6 +20,8 @@ class LauncherSettings {
     static final String PILL_PREF="tab_pill%d_%s";
     static final String[] PILL_DEFAULTS={"Tab 1","Tab 2","Tab 3","Tab 4"};
     static final int NAME_MAX=20, FREE_TABS=2;
+    /** Home Tab source for the dev-only Live TV row (LiveTv); release builds treat it as "no app chosen". */
+    static final String SRC_LIVE="@live";
     static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
     static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
     /** v118 status group: Clock size and Status style (int indexes into CLOCK_SIZES / STATUS_STYLES, 0 = today's pill) and the hourly forecast row. */
@@ -75,14 +77,15 @@ class LauncherSettings {
     boolean pillOn(int index){ return (a.unlock.on()||index<FREE_TABS)&&flag(pillKey(index,"on"),index==0); }
     String pillName(int index){ String n=a.prefs().getString(pillKey(index,"name"),"").trim(); return n.isEmpty()?PILL_DEFAULTS[index]:n; }
     /** Resolves a saved app source only when installed, visible and publishing guide tiles. */
-    String refreshPillSrc(int index){ String saved=a.prefs().getString(pillKey(index,"src"), "@live"); effectivePillSrc[index]=appLabel(saved)==null||a.tv.guideItems(saved).isEmpty()?null:saved; return effectivePillSrc[index]; }
+    String refreshPillSrc(int index){ String saved=a.prefs().getString(pillKey(index,"src"), SRC_LIVE); if(SRC_LIVE.equals(saved)){ effectivePillSrc[index]=a.live!=null&&a.live.available()?SRC_LIVE:null; return effectivePillSrc[index]; } effectivePillSrc[index]=appLabel(saved)==null||a.tv.guideItems(saved).isEmpty()?null:saved; return effectivePillSrc[index]; }
     boolean pillShown(int index){ return pillOn(index)&&refreshPillSrc(index)!=null; }
     String pillSrc(int index){ return effectivePillSrc[index]; }
     /** Label of a launchable app (app grid list), or null. */
     String appLabel(String pkg){ for (String[] ap: a.folders.apps(false)) if (ap[0].equals(pkg)) return ap[2]; return null; }
-    String srcLabel(String src){ return src==null?"Choose app":appLabel(src); }
+    String srcLabel(String src){ return src==null?"Choose app":SRC_LIVE.equals(src)?LiveTv.LABEL:appLabel(src); }
     android.graphics.drawable.Drawable srcIcon(String src){
         if (src==null) return null;
+        if (SRC_LIVE.equals(src)) return a.getDrawable(R.drawable.ic_live_tv);
         try { android.content.Intent li=a.pm.getLeanbackLaunchIntentForPackage(src); android.graphics.drawable.Drawable d=a.pm.getApplicationBanner(src); if(d==null&&li!=null)d=a.pm.getActivityBanner(li); if(d==null)d=a.pm.getApplicationIcon(src); return d; } catch(Exception e){ return null; }
     }
 
@@ -298,6 +301,7 @@ class LauncherSettings {
     void pick(App from){
         int index=from.index; refreshPillSrc(index);
         List<Choice> ch=new ArrayList<>();
+        if (a.live!=null && a.live.available()) ch.add(new Choice(SRC_LIVE, LiveTv.LABEL)); // dev builds only
         for (String[] ap: a.folders.apps(false)) { List<Object[]> guide=a.tv.guideItems(ap[0]); if(!guide.isEmpty()) ch.add(new Choice(ap[0], ap[2])); }
         String src=pillSrc(index); Choice at=ch.isEmpty()?null:ch.get(0);
         for (Choice c: ch) if (c.src.equals(src)){ at=c; break; }

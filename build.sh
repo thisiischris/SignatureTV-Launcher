@@ -96,6 +96,8 @@ cd "$SRC"
 rm -rf out && mkdir -p out/cls out/dex out/lib out/genflags
 # Build-time unlock flag: Unlock treats the paid unlock as owned only when DEV is true (dev builds).
 DEV_FLAG=false; [ "$DEV" = 0 ] || DEV_FLAG=true
+# Variant sources: src-dev/ (dev-only features such as the Pluto Live TV row) or src-release/ (empty stand-ins), so dev code never ships to Play.
+VARIANT_SRC=src-release; [ "$DEV" = 0 ] || VARIANT_SRC=src-dev
 printf 'package com.chris.shieldhome;\nfinal class BuildFlags { static final boolean DEV=%s; }\n' "$DEV_FLAG" > out/genflags/BuildFlags.java
 if [ "$DEV" = 1 ]; then
   MANIFEST=out/AndroidManifest.xml
@@ -107,6 +109,7 @@ fi
 LIB_JARS=(); LIB_RES_ARGS=(); EXTRA_PACKAGES=(); R8_RULES=()
 M2="$REPO/../tools/m2"
 while read -r coordinate digest; do
+  digest="${digest%$'\r'}"; coordinate="${coordinate%$'\r'}"  # tolerate CRLF checkouts (git autocrlf on Windows)
   case "$coordinate" in ''|\#*) continue ;; esac
   IFS=: read -r group artifact version ext <<< "$coordinate"
   file="$artifact-$version.$ext"
@@ -147,8 +150,9 @@ tool aapt2 link -o out/base.apk -I "$P" --manifest "$MANIFEST" out/res.zip "${LI
 
 # Compile; hide javac's obsolete-target noise but still fail on real errors.
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CP_SEP=';' ;; *) CP_SEP=':' ;; esac
-CP="$P"; for libjar in "${LIB_JARS[@]}"; do CP="$CP$CP_SEP$libjar"; done
-if ! javac -g:none -source 8 -target 8 -nowarn -cp "$CP" -d out/cls $(find src out/gen out/genflags -name '*.java') > out/javac.log 2>&1; then
+winpath() { if [ "$CP_SEP" = ';' ] && command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }  # Windows javac needs C:\ paths in a ;-list
+CP="$(winpath "$P")"; for libjar in "${LIB_JARS[@]}"; do CP="$CP$CP_SEP$(winpath "$libjar")"; done
+if ! javac -encoding UTF-8 -g:none -source 8 -target 8 -nowarn -cp "$CP" -d out/cls $(find src "$VARIANT_SRC" out/gen out/genflags -name '*.java') > out/javac.log 2>&1; then
   cat out/javac.log >&2
   die "javac failed"
 fi

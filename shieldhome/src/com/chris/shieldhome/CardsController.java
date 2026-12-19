@@ -209,6 +209,7 @@ class CardsController {
                 a.h.post(this::updateCardAlphas); return;
             }
         }
+        if (a.tab==SegBar.LIVE_TAB && a.live!=null){ a.live.load(); a.h.post(this::updateCardAlphas); return; } // dev builds only
         if (a.tab==0 && !a.playNextOn()) a.applyTabs();
         String next=cardSig();
         if (next.equals(cardsBindSig) && a.cardRow.getChildCount()>0) return;

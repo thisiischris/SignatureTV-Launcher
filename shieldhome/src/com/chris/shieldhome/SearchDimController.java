@@ -164,6 +164,26 @@ class SearchDimController {
         a.gear.setNextFocusLeftId(View.NO_ID); a.gear.setNextFocusRightId(View.NO_ID);
         a.popDimBar(false);
         a.hideSearch(false);
+        askOverlay();
+    }
+    /** Without "Display over other apps" the dimmer only covers the launcher, so ask for it once per session when the dimmer is on. */
+    boolean overlayAsked;
+    void askOverlay(){
+        if (overlayAsked || a.dimPct()<=0 || android.provider.Settings.canDrawOverlays(a)) return;
+        overlayAsked=true;
+        String label=a.getApplicationInfo().loadLabel(a.pm).toString();
+        new android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Dim every app")
+            .setMessage("Right now the dimmer only darkens the home screen.\n\nTo dim the apps you watch too, turn on \"Display over other apps\" for "+label+" on the next screen, then press Back.")
+            .setPositiveButton("Allow", (d,w)->openOverlaySettings())
+            .setNegativeButton("Not now", null)
+            .show();
+    }
+    void openOverlaySettings(){
+        String action=android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION;
+        Intent[] tries={ new Intent(action, android.net.Uri.parse("package:"+a.getPackageName())), new Intent(action) };
+        for (Intent i: tries){ try { a.startActivity(i); return; } catch (Exception ignored){} }
+        android.widget.Toast.makeText(a, "This TV doesn't let apps display over other apps, so the dimmer covers the home screen only", android.widget.Toast.LENGTH_LONG).show();
     }
     void applyDim(){
         int pct = a.dimPct(); a.syncDimFill();

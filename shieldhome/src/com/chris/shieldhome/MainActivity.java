@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
         tv = new TvData(this);
         net = new NetData(this);
         cards = new CardsController(this);
+        live = BuildFlags.DEV ? new LiveTv(this, cards) : null; // Pluto Live TV row: dev builds only
         hero = new HeroController(this);
         searchDim = new SearchDimController(this);
         grid = new AppGridController(this);
@@ -397,6 +398,7 @@ public class MainActivity extends Activity {
             List<Object[]> feat=tv.collectFeatured(tv.queryPreviewFeatured()), wn=tv.collectWatchNext();
             if (feat!=null) feat.removeIf(o->folders.hiddenPkg(o[0])); if (wn!=null) wn.removeIf(o->folders.hiddenPkg(o[0]));
             featuredCache=feat; wnPickCache=wn;
+            if (live!=null) live.queryProvider();
             appsCache=apps;
             if (postBind) h.post(()->{ if (g==dataGen) bindFromCache(); });
             return null;
@@ -414,6 +416,7 @@ public class MainActivity extends Activity {
         refreshCards();
         hero.applyFeaturedCache();
         if (focus!=null) focus.afterBind();
+        if (live!=null && tab!=SegBar.LIVE_TAB) live.prewarmSoon(); // build the Live TV row while idle so the first switch is instant
     }
     boolean playNextOn(){ return wnPickCache!=null && !wnPickCache.isEmpty(); }
     void applyTabs(){ if (tabBar!=null) tabBar.apply(playNextOn()); }
@@ -428,7 +431,7 @@ public class MainActivity extends Activity {
 
     // ---------- v6: quick settings, featured toggle, dimmer, weather ----------
     PillView searchV, speakV, typeV; LinearLayout searchSplit; EditText searchField; TextView heroLabel;
-    SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher; Unlock unlock; final Theme theme=new Theme();
+    SettingsController settings; WallpaperController wallpaper; LauncherSettings launcher; Unlock unlock; LiveTv live; final Theme theme=new Theme();
     PillView gear, topSettings, dimBar, heroBtn, statusPill; TextView[][] hourlyRows; LinearLayout hourlyList; String wxLabel="", timeLabel=""; boolean dimSlide=false, dimSlideIgnore=false, heroCtaOn; View heroG, heroFocus, inAppDim, settingsReturnView; HeroDots heroDots;
     float dimFill;
     int dimPct(){ return searchDim.dimPct(); }

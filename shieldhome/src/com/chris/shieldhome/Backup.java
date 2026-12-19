@@ -25,7 +25,7 @@ class Backup {
     /** Caches, never exported or restored: MET forecast (met_*), weather values and the IP location cache (wx_*, incl. wx_lat, wx_lon, wx_loc_at), TVmaze (wn_*). */
     static final String[] SKIP_PREFIXES={"met_","wx_","wn_","pin_"}; // pin_*: the PIN hash, salt and "Lock hidden apps" never travel in a backup file
     /** Runtime state: remembered home focus (FocusController), DimService's applied level. */
-    static final Set<String> SKIP_KEYS=new HashSet<>(Arrays.asList("f_sec","f_idx","f_key","f_tab","dimpct",WallpaperController.PREF_WALL_PHOTO));
+    static final Set<String> SKIP_KEYS=new HashSet<>(Arrays.asList("f_sec","f_idx","f_key","f_tab","dimpct",WallpaperController.PREF_WALL_PHOTO,LiveTv.PREF_PICKS));
     static final String SAVED="Saved", RESTORED="Restored", READ_FAILED="Couldn't read file", SAVE_FAILED="Couldn't save file", NO_PICKER="No file picker";
     final MainActivity a;
     /** Last result, shown as the Backup and Restore rows' values; "" until one ran. */
