@@ -218,7 +218,7 @@ rm -f "$B_DIR/universal.apks"
 PASS_TMP="$(mktemp)"; chmod 600 "$PASS_TMP"; trap 'rm -f "$PASS_TMP"' EXIT
 printf '%s\n' "$SHIELDHOME_KEYSTORE_PASS" > "$PASS_TMP"
 bundletool build-apks --bundle="$OUT_AAB" --output="$B_DIR/universal.apks" --mode=universal \
-  --ks="$KS" --ks-pass="file:$PASS_TMP" --ks-key-alias="$KEY_ALIAS" >/dev/null || die "build-apks failed"
+  --ks="$KS" --ks-pass="file:$(winpath "$PASS_TMP")" --ks-key-alias="$KEY_ALIAS" >/dev/null || die "build-apks failed"
 (cd "$B_DIR" && rm -rf apks && mkdir apks && cd apks && jar xf ../universal.apks)
 [ -f "$B_DIR/apks/universal.apk" ] || die "universal APK missing from the APK set"
 rm -f "$PASS_TMP"
