@@ -313,7 +313,13 @@ class FolderController {
         overlay.setClipChildren(false); overlay.setClipToPadding(false);
         overlay.addView(panel, new FrameLayout.LayoutParams(a.p(PANEL_W), a.p(PANEL_H), Gravity.CENTER));
         a.root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
-        panel.post(new Runnable(){ public void run(){ if (overlay==null || panel.getParent()==null) return; if (panel.getWidth()<=0){ panel.post(this); return; } panel.capture(overlay); } });
+        // v138: the glass is a blur of the home screen behind the panel. Leave the folder tile that was opened out of it: it was still
+        // focused-scaled, shadowed and lit when captured, and its blurred ghost (mini icons, glow and all) sat behind the folder's icons
+        // as a see-through box. The folder has "become" the panel, so the glass shows the home screen without it.
+        final View opener=a.getCurrentFocus();
+        panel.post(new Runnable(){ public void run(){ if (overlay==null || panel.getParent()==null) return; if (panel.getWidth()<=0){ panel.post(this); return; }
+            float was=opener!=null?opener.getAlpha():1f; if (opener!=null) opener.setAlpha(0f);
+            try { panel.capture(overlay); } finally { if (opener!=null) opener.setAlpha(was); } } });
         a.grid.lockBehind();
         fill(0);
         overlay.setAlpha(0f); panel.setScaleX(OPEN_SCALE); panel.setScaleY(OPEN_SCALE);
