@@ -8,3 +8,6 @@ keystore-password.txt
 .env*
 !.env.example
 play-assets/
+
+# Google Play upload key (service account), never committed
+play-service-account.json
