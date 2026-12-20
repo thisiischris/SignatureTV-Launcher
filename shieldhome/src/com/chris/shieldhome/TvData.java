@@ -257,10 +257,8 @@ class TvData {
             }
         }catch(Exception e){android.util.Log.w("ShieldHome","guide channels "+e);}
         if(!channelOwner.isEmpty()){ // most streaming apps publish no TIF channels: skip the (large) Programs table entirely
-            StringBuilder in=new StringBuilder(); for(Long id: channelOwner.keySet()){ if(in.length()>0) in.append(','); in.append(id); }
-            String sel=TvContract.Programs.COLUMN_CHANNEL_ID+" IN ("+in+") AND "+TvContract.Programs.COLUMN_START_TIME_UTC_MILLIS+"<=? AND "+TvContract.Programs.COLUMN_END_TIME_UTC_MILLIS+">?";
-            String[] args={String.valueOf(now), String.valueOf(now)};
-            try(Cursor c=a.getContentResolver().query(TvContract.Programs.CONTENT_URI,null,sel,args,TvContract.Programs.COLUMN_CHANNEL_ID+" ASC, "+TvContract.Programs.COLUMN_START_TIME_UTC_MILLIS+" ASC")){
+            // No selection: the TV provider refuses one on Programs for apps without ACCESS_ALL_EPG_DATA ("Selection not allowed"), so filter here.
+            try(Cursor c=a.getContentResolver().query(TvContract.Programs.CONTENT_URI,null,null,null,TvContract.Programs.COLUMN_CHANNEL_ID+" ASC, "+TvContract.Programs.COLUMN_START_TIME_UTC_MILLIS+" ASC")){
                 while(c!=null&&c.moveToNext()){
                     long channel=l(c,"channel_id"), start=l(c,"start_time_utc_millis"), end=l(c,"end_time_utc_millis");
                     String owner=channelOwner.get(channel);
