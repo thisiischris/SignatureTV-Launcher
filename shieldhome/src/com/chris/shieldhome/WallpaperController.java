@@ -89,7 +89,10 @@ class WallpaperController implements TextureView.SurfaceTextureListener {
     void focusLock(boolean f){
         for (LockButton v: row){
             v.animate().cancel(); v.setFlash(false); v.setTranslationX(0);
-            if (f){ v.setTranslationY(a.p(LOCK_IN_DY)); v.setScaleX(LOCK_IN_SCALE); v.setScaleY(LOCK_IN_SCALE);
+            // v138: the focused lock is raised (elevation) above the home layers drawn over this row; raise the arrows with it so they show
+            // with the lock again instead of only flashing through on Left/Right. Arrows have no outline, so they cast no shadow.
+            if (v!=lock) v.setTranslationZ(f?a.p(PillView.FOCUS_LIFT):0);
+            if (f){ v.setVisibility(View.VISIBLE); v.setTranslationY(a.p(LOCK_IN_DY)); v.setScaleX(LOCK_IN_SCALE); v.setScaleY(LOCK_IN_SCALE);
                 v.animate().alpha(1f).translationY(0).scaleX(1f).scaleY(1f).setDuration(LOCK_IN_MS).setInterpolator(HeroController.DOTS_EASE).start(); }
             else v.animate().alpha(0f).translationY(a.p(LOCK_IN_DY)).scaleX(LOCK_IN_SCALE).scaleY(LOCK_IN_SCALE).setDuration(LOCK_OUT_MS).setInterpolator(HeroController.DOTS_EASE).start();
         }

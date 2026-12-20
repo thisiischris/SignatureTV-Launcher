@@ -17,7 +17,8 @@ class LockButton extends View {
     /** 0 = open (shackle raised), 1 = closed; overshoots past the ends during the morph. */
     float m; ValueAnimator morph;
     LockButton(MainActivity a, int glyph){ super(a); this.a=a; this.glyph=glyph; setFocusable(glyph==GLYPH_LOCK); setClickable(glyph==GLYPH_LOCK); pt.setStrokeCap(Paint.Cap.ROUND); pt.setStrokeJoin(Paint.Join.ROUND);
-        setOutlineProvider(new android.view.ViewOutlineProvider(){ @Override public void getOutline(View v, Outline o){ o.setOval(0, 0, v.getWidth(), v.getHeight()); } }); }
+        if (glyph==GLYPH_LOCK) setOutlineProvider(new android.view.ViewOutlineProvider(){ @Override public void getOutline(View v, Outline o){ o.setOval(0, 0, v.getWidth(), v.getHeight()); } });
+        else setOutlineProvider(null); } // arrows: raised with the focused lock (WallpaperController.focusLock) but shadowless
     /** v98: focused lock matches the top-bar pills: solid white with a dark padlock and a soft PillView.FOCUS_LIFT shadow. */
     @Override protected void onFocusChanged(boolean gained, int d, Rect r){ super.onFocusChanged(gained, d, r); setElevation(isFocused()?a.p(PillView.FOCUS_LIFT):0); invalidate(); } // state after the listener ran (see PillView)
     void setFlash(boolean f){ flash=f; invalidate(); }
