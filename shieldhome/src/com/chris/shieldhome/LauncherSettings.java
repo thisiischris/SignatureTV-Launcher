@@ -31,7 +31,9 @@ class LauncherSettings {
     static final float W=300f, TITLE=13f, TITLE_H=34f;
     static final float HEADER_H=76f, HEADER_PAD=22f, HEADER_ICON=32f, HEADER_GAP=13f, HEADER_TITLE=18f, HEADER_SUBTITLE=9.5f;
     /** v138: header bar opacity over the glass, the soft shade under it (height in units, peak alpha), and the gap from the header to the first row (units). */
-    static final int HEADER_A=245, HEADER_SHADE_A=70; static final float HEADER_SHADE_H=10f, CONTENT_TOP=16f;
+    /** v138 settings glass: body tint (alpha, how far the theme surface is pulled toward black) is darker than an open folder but still see-through;
+     *  the header is a further black wash over the same glass (HEADER_GLASS_A), not a solid bar. */
+    static final int BODY_GLASS_A=160, HEADER_GLASS_A=110, HEADER_SHADE_A=55; static final float BODY_GLASS_DARKEN=0.65f, HEADER_SHADE_H=10f, CONTENT_TOP=16f;
     static final float CATEGORY_H=54f, SUMMARY_TEXT=8.5f, SUMMARY_GAP=2f, CATEGORY_HINT_W=36f;
     static final long SLIDE_MS=240;
     static final long PAGE_MS=200;
@@ -169,9 +171,10 @@ class LauncherSettings {
             setOutlineProvider(new android.view.ViewOutlineProvider(){ @Override public void getOutline(View v, Outline o){ float r=a.p(SettingsController.PANEL_R); o.setRoundRect(-(int)Math.ceil(r),0,v.getWidth()+(int)Math.ceil(r),v.getHeight(),r); } });
             setClipToOutline(true);
         }
-        /** Header: the theme's header colour as a flat, nearly opaque bar over the glass, then a short soft shade below it so it lifts off the body. */
+        @Override int glassTint(){ int s=a.theme.surfaceRgb(); float k=1-BODY_GLASS_DARKEN; return Color.argb(BODY_GLASS_A, Math.round(Color.red(s)*k), Math.round(Color.green(s)*k), Math.round(Color.blue(s)*k)); }
+        /** Header: a darker pane of the same glass (black wash, still see-through), then a short soft shade below it so it lifts off the body. */
         void shade(){
-            headerPaint.setColor(Theme.alpha(HEADER_A, a.theme.headerTop()));
+            headerPaint.setColor(Color.argb(HEADER_GLASS_A,0,0,0));
             int hh=a.p(HEADER_H); headerShadePaint.setShader(new LinearGradient(0,hh,0,hh+a.p(HEADER_SHADE_H),Color.argb(HEADER_SHADE_A,0,0,0),Color.TRANSPARENT,Shader.TileMode.CLAMP));
             retint(); invalidate();
         }

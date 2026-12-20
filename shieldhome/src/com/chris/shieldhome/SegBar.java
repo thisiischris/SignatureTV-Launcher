@@ -41,7 +41,16 @@ class SegBar extends LinearLayout {
     void pick(int tab){ boolean changed=tab>=0&&(tab!=activity.tab||activity.cards.focusApp!=null); if(tab>=0)activity.tab=tab;activity.cards.focusApp=null;if(changed){activity.refreshCards();activity.resetCardRow();} slide(hw>0);color(); }
     View tabSeg(){ if(activity.tab==PLAY_TAB&&play.getVisibility()==VISIBLE)return play; for(TextView t:pills)if(t.getVisibility()==VISIBLE)return t; return play; }
     View hi(){ if(sel!=null&&sel.getVisibility()==VISIBLE)return sel; return tabSeg(); }
-    void color(){ int dark=Color.rgb(22,22,30),light=Color.rgb(232,232,240);View highlighted=hi();for(int i=0;i<getChildCount();i++)((TextView)getChildAt(i)).setTextColor(getChildAt(i)==highlighted?dark:light); }
+    /** Label colour follows the moving pill: each label goes dark in proportion to how much of it the pill covers, so text changes colour as the pill flows over it. */
+    void color(){
+        int dark=Color.rgb(22,22,30),light=Color.rgb(232,232,240);
+        if(hw<=0){View highlighted=hi();for(int i=0;i<getChildCount();i++)((TextView)getChildAt(i)).setTextColor(getChildAt(i)==highlighted?dark:light);return;}
+        float cx=hx+hw/2, l=cx-hw*hs/2, r=cx+hw*hs/2;
+        for(int i=0;i<getChildCount();i++){ View v=getChildAt(i); float cw=v.getWidth(); if(cw<=0)continue;
+            float t=Math.max(0f,Math.min(1f,(Math.min(r,v.getLeft()+cw)-Math.max(l,v.getLeft()))/cw));
+            ((TextView)v).setTextColor(lerp(light,dark,t)); }
+    }
+    static int lerp(int a,int b,float t){ return Color.rgb(Math.round(Color.red(a)+(Color.red(b)-Color.red(a))*t),Math.round(Color.green(a)+(Color.green(b)-Color.green(a))*t),Math.round(Color.blue(a)+(Color.blue(b)-Color.blue(a))*t)); }
     void lift(boolean on){float to=on?1.18f:1f;if(on&&hs>1.02f)return;if(Math.abs(hs-to)<0.005f)return;if(pa!=null)pa.cancel();pa=android.animation.ValueAnimator.ofFloat(hs,to);pa.setDuration(340);pa.setInterpolator(new android.view.animation.OvershootInterpolator(1.1f));pa.addUpdateListener(a->{hs=(Float)a.getAnimatedValue();invalidate();});pa.start();}
     static void show(View v,boolean on){v.setVisibility(on?VISIBLE:GONE);v.setFocusable(on);}
     void apply(boolean playNext){
@@ -53,7 +62,36 @@ class SegBar extends LinearLayout {
         if(had&&!hasFocus()){if(any)active.requestFocus();else activity.focus.focusHomeApp();} size();slide(false);color();
     }
     void size(){float max=play.getPaint().measureText(play.getText().toString());for(TextView t:pills)max=Math.max(max,t.getPaint().measureText(t.getText().toString()));int width=Math.round(max)+activity.p(SEG_PAD);for(int i=0;i<getChildCount();i++)getChildAt(i).getLayoutParams().width=width;requestLayout();}
-    void slide(boolean animate){View segment=hi();float nx=segment.getLeft(),nw=segment.getWidth();if(nw<=0){post(()->slide(false));return;}if(!animate){hx=nx;hw=nw;invalidate();return;}if(ha!=null)ha.cancel();float x0=hx,w0=hw;ha=android.animation.ValueAnimator.ofFloat(0,1);ha.setDuration(250);ha.setInterpolator(new android.view.animation.PathInterpolator(0.16f,1f,0.3f,1f));ha.addUpdateListener(a->{float u=(Float)a.getAnimatedValue();hx=x0+(nx-x0)*u;hw=w0+(nw-w0)*u;invalidate();});ha.start();}
+    /** v138 flowing selector: the pill's leading edge sets off first and fast, the trailing edge follows a beat later, so the pill
+     *  stretches toward the next tab like liquid and then gathers itself there; while stretched it thins a little (FLOW_SQUISH).
+     *  FLOW_LEAD speeds the leading edge, FLOW_TRAIL delays the trailing edge (both as shares of FLOW_MS). */
+    static final int FLOW_MS=420; static final float FLOW_LEAD=1.5f, FLOW_TRAIL=0.24f, FLOW_SQUISH=0.14f;
+    static final android.view.animation.Interpolator FLOW_EASE=new android.view.animation.PathInterpolator(0.3f,0f,0.12f,1f);
+    float squish; final RectF shadowDst=new RectF();
+    /** Every segment shares one width (size()). */
+    float segRestW(){ View s=hi(); return s.getWidth()>0?s.getWidth():hw; }
+    void slide(boolean animate){
+        View segment=hi();float nx=segment.getLeft(),nw=segment.getWidth();
+        if(nw<=0){post(()->slide(false));return;}
+        if(ha!=null)ha.cancel();
+        if(!animate||hw<=0){hx=nx;hw=nw;squish=0;invalidate();color();return;}
+        final float l0=hx,r0=hx+hw,l1=nx,r1=nx+nw,w0=hw; final boolean right=l1+r1>=l0+r0;
+        if(Math.abs(l1-l0)<0.5f&&Math.abs(r1-r0)<0.5f){squish=0;invalidate();color();return;}
+        ha=android.animation.ValueAnimator.ofFloat(0,1);ha.setDuration(FLOW_MS);ha.setInterpolator(new android.view.animation.LinearInterpolator());
+        ha.addUpdateListener(a->{
+            float u=(Float)a.getAnimatedValue();
+            float lead=FLOW_EASE.getInterpolation(Math.min(1f,u*FLOW_LEAD)), trail=FLOW_EASE.getInterpolation(Math.max(0f,(u-FLOW_TRAIL)/(1f-FLOW_TRAIL)));
+            float l=l0+(l1-l0)*(right?trail:lead), r=r0+(r1-r0)*(right?lead:trail);
+            hx=l; hw=Math.max(1f,r-l);
+            float rest=w0+(nw-w0)*lead; // the width it would have without the stretch
+            squish=FLOW_SQUISH*Math.max(0f,Math.min(1f,(hw-rest)/Math.max(1f,rest)));
+            invalidate(); color();
+        });
+        ha.start();
+    }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){super.onLayout(changed,l,t,r,b);if(ha==null||!ha.isRunning())slide(false);color();}
-    @Override protected void dispatchDraw(Canvas c){float w=getWidth(),h=getHeight(),radius=h/2;trackPaint.setColor(activity.theme.surface());c.drawRoundRect(0,0,w,h,radius,radius,trackPaint);if(hw>0){float cx=hx+hw/2,cy=h/2,sw=hw*hs,sh=h*hs,sr=sh/2;Bitmap shadow=activity.shadowBmp(Math.max(1,(int)sw),Math.max(1,(int)sh),sr);if(shadow!=null){shadowPaint.setAlpha(Math.max(0,Math.min(130,(int)(130*(hs-1f)/0.04f))));int pad=activity.p(48);c.drawBitmap(shadow,cx-sw/2-pad,cy-sh/2-pad+activity.p(19),shadowPaint);}highlightPaint.setColor(activity.theme.tabHighlight());c.drawRoundRect(cx-sw/2,cy-sh/2,cx+sw/2,cy+sh/2,sr,sr,highlightPaint);}super.dispatchDraw(c);}
+    @Override protected void dispatchDraw(Canvas c){float w=getWidth(),h=getHeight(),radius=h/2;trackPaint.setColor(activity.theme.surface());c.drawRoundRect(0,0,w,h,radius,radius,trackPaint);if(hw>0){float cx=hx+hw/2,cy=h/2,sw=hw*hs,sh=h*hs*(1f-squish),sr=sh/2;
+            // Shadow: one cached bitmap at the bar's rest size, stretched to the moving pill (a new bitmap per frame would pile up in the cache).
+            int bw=Math.max(1,Math.round(segRestW()*hs)),bh=Math.max(1,Math.round(h*hs));Bitmap shadow=activity.shadowBmp(bw,bh,bh/2f);
+            if(shadow!=null){shadowPaint.setAlpha(Math.max(0,Math.min(130,(int)(130*(hs-1f)/0.04f))));int pad=activity.p(48);shadowDst.set(cx-sw/2-pad,cy-sh/2-pad+activity.p(19),cx+sw/2+pad,cy+sh/2+pad+activity.p(19));c.drawBitmap(shadow,null,shadowDst,shadowPaint);}highlightPaint.setColor(activity.theme.tabHighlight());c.drawRoundRect(cx-sw/2,cy-sh/2,cx+sw/2,cy+sh/2,sr,sr,highlightPaint);}super.dispatchDraw(c);}
 }

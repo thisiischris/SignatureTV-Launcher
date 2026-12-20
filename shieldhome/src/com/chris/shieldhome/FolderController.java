@@ -65,7 +65,9 @@ class FolderController {
         /** radius 0: square glass, for a panel that clips itself to its own outline (the settings side panel). */
         GlassPanel(MainActivity a, float radius){ super(a); this.a=a; this.radius=radius; setWillNotDraw(false); retint(); }
         /** Tint follows the theme (call after a theme change). */
-        void retint(){ tintPaint.setColor(Theme.alpha(GLASS_TINT_A,darkenSurface(a.theme.surfaceRgb()))); invalidate(); }
+        void retint(){ tintPaint.setColor(glassTint()); invalidate(); }
+        /** The colour laid over the blurred capture; subclasses darken it. */
+        int glassTint(){ return Theme.alpha(GLASS_TINT_A,darkenSurface(a.theme.surfaceRgb())); }
         /** Frees the captured glass but stays usable: the next capture() makes a fresh one (reused panels). */
         void dropGlass(){ glassPaint.setShader(null); if (glass!=null){ glass.recycle(); glass=null; } }
         static int darkenSurface(int rgb){ return Color.rgb(Math.round(Color.red(rgb)*(1-GLASS_TINT_DARKEN)),Math.round(Color.green(rgb)*(1-GLASS_TINT_DARKEN)),Math.round(Color.blue(rgb)*(1-GLASS_TINT_DARKEN))); }
