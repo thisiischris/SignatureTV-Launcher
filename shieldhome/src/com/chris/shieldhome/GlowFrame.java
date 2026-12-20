@@ -12,7 +12,7 @@ class GlowFrame extends FrameLayout {
         /** v138 app-icon highlight: no outline. The selected icon is lit from behind by its own brand colour: a wide, soft
          *  bloom (BACKLIGHT_*) under a brighter, tighter core (CORE_*) that hugs the tile edges, both drawn behind the tile.
          *  Bitmaps from MainActivity.backlightBmp; DY nudges the light down so it pools below the tile like a real backlight (units). */
-        static final int BACKLIGHT_ALPHA=170, CORE_ALPHA=115; static final float BACKLIGHT_DY=6f, CORE_DY=2f;
+        static final int BACKLIGHT_ALPHA=170, CORE_ALPHA=115, FOLDER_BACKLIGHT_ALPHA=125; static final float BACKLIGHT_DY=6f, CORE_DY=2f;
         final MainActivity activity; FrameLayout inner; float radius; boolean appTile, inFolder, dropHover; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG), lightPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm, backBm, coreBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
         Bitmap sample; Canvas sampleC;
         GlowFrame(MainActivity activity, Context c, FrameLayout in, float r){ super(c); this.activity=activity; inner=in; radius=r; setClipChildren(false); setClipToPadding(false); setClipToOutline(false); setWillNotDraw(false); setLayerType(View.LAYER_TYPE_NONE, null); forceHasOverlappingRendering(false);
@@ -54,8 +54,9 @@ class GlowFrame extends FrameLayout {
             int save=c.save();
             // Keep the light off the tile itself: translucent tiles (e.g. icon-on-glass) would otherwise be tinted through.
             tileClip.rewind(); tileClip.addRoundRect(0,0,w,h,radius,radius,Path.Direction.CW); c.clipOutPath(tileClip);
-            lightPaint.setAlpha((int)(BACKLIGHT_ALPHA*amount)); int bp=activity.backlightPad(MainActivity.BACKLIGHT_BLUR,MainActivity.BACKLIGHT_SPREAD); c.drawBitmap(backBm,-bp,-bp+activity.p(BACKLIGHT_DY),lightPaint);
-            lightPaint.setAlpha((int)(CORE_ALPHA*amount)); int cp=activity.backlightPad(MainActivity.CORE_BLUR,MainActivity.CORE_SPREAD); c.drawBitmap(coreBm,-cp,-cp+activity.p(CORE_DY),lightPaint);
+            lightPaint.setAlpha((int)((inFolder?FOLDER_BACKLIGHT_ALPHA:BACKLIGHT_ALPHA)*amount)); int bp=activity.backlightPad(MainActivity.BACKLIGHT_BLUR,MainActivity.BACKLIGHT_SPREAD); c.drawBitmap(backBm,-bp,-bp+activity.p(BACKLIGHT_DY),lightPaint);
+            // v138: no tight core in folders: on the folder glass it read as a see-through frame around the selected icon, so only the soft bloom shows there.
+            if (!inFolder){ lightPaint.setAlpha((int)(CORE_ALPHA*amount)); int cp=activity.backlightPad(MainActivity.CORE_BLUR,MainActivity.CORE_SPREAD); c.drawBitmap(coreBm,-cp,-cp+activity.p(CORE_DY),lightPaint); }
             c.restoreToCount(save);
         }
         final Path tileClip=new Path();
