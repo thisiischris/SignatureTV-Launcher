@@ -7,25 +7,67 @@ import android.net.Uri;
 import android.os.Handler;
 import android.util.LruCache;
 import android.widget.ImageView;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
-/** Sampled decode + LruCache. Detached views are ignored. */
+/**
+ * Thumbnail loader. v138: one download per image (was two), an on-disk cache of downloaded bytes, newest-first
+ * scheduling on a dedicated pool so the tab on screen beats requests from tabs already left, one shared load per
+ * image however many views want it, redirect-following with one retry, and bitmaps scaled to the size shown.
+ * Detached views are ignored.
+ */
 class ImageLoader {
-    final Context ctx;
-    final ExecutorService pool;
-    final Handler h;
-    final LruCache<String, Bitmap> cache;
+    static final int THREADS=4, CONNECT_MS=6000, READ_MS=10000, MAX_REDIRECTS=5, MAX_BYTES=12<<20;
+    static final long DISK_BYTES=48L<<20, TRIM_EVERY=24;
+    static final String UA="SignatureTV/1.0 (Android TV)";
 
-    ImageLoader(Context ctx, ExecutorService pool, Handler h) {
+    final Context ctx;
+    final Handler h;
+    final ExecutorService pool;
+    final LruCache<String, Bitmap> cache;
+    final File diskDir;
+    /** Loads in flight, by cache key, and the views waiting on each. Main thread only. */
+    final Map<String, List<Want>> inFlight = new HashMap<>();
+    int writesSinceTrim;
+
+    static final class Want {
+        final ImageView iv; final String tag; final boolean fit;
+        Want(ImageView iv, String tag, boolean fit){ this.iv=iv; this.tag=tag; this.fit=fit; }
+        boolean live(){ return iv.getWindowToken()!=null && tag.equals(iv.getTag()); }
+    }
+
+    /** {@code dataPool} is unused since v138 (images run on their own pool); kept so callers need not change. */
+    ImageLoader(Context ctx, ExecutorService dataPool, Handler h) {
         this.ctx = ctx.getApplicationContext();
-        this.pool = pool;
         this.h = h;
-        int kb = (int) (Runtime.getRuntime().maxMemory() / 1024 / 8);
+        // LIFO: offer() pushes to the front, so the most recent request (the tab now on screen) is taken first.
+        LinkedBlockingDeque<Runnable> lifo = new LinkedBlockingDeque<Runnable>() {
+            @Override public boolean offer(Runnable r) { return offerFirst(r); }
+        };
+        ThreadPoolExecutor ex = new ThreadPoolExecutor(THREADS, THREADS, 30, TimeUnit.SECONDS, lifo);
+        ex.allowCoreThreadTimeOut(true);
+        this.pool = ex;
+        int kb = (int) (Runtime.getRuntime().maxMemory() / 1024 / 6);
         cache = new LruCache<String, Bitmap>(Math.max(1024, kb)) {
             protected int sizeOf(String k, Bitmap b) { return Math.max(1, b.getByteCount() / 1024); }
         };
+        diskDir = new File(this.ctx.getCacheDir(), "thumbs");
+        diskDir.mkdirs();
     }
 
     void load(ImageView iv, String uri0, boolean fit, int tw, int th) {
@@ -34,21 +76,58 @@ class ImageLoader {
         String k = key(uri0, tw, th);
         Bitmap hit = cache.get(k);
         if (hit != null) { apply(iv, hit, fit); return; }
+        enqueue(k, uri0, tw, th, new Want(iv, uri0, fit));
+    }
+
+    /** Fills the memory (and disk) cache ahead of time; safe from any thread. */
+    void prefetch(String uri0, int tw, int th) {
+        if (uri0 == null || uri0.isEmpty()) return;
+        h.post(() -> { String k = key(uri0, tw, th); if (cache.get(k) == null) enqueue(k, uri0, tw, th, null); });
+    }
+
+    /** Main thread. Joins a load already running for this key, else starts one. want==null: prefetch. */
+    void enqueue(String k, String uri0, int tw, int th, Want want) {
+        List<Want> waiting = inFlight.get(k);
+        if (waiting != null) { if (want != null) waiting.add(want); return; }
+        List<Want> ws = new CopyOnWriteArrayList<>();
+        if (want != null) ws.add(want);
+        final boolean prefetch = want == null;
+        inFlight.put(k, ws);
         pool.execute(() -> {
-            Bitmap bm = decode(uri0, tw, th);
-            if (bm != null) cache.put(k, bm);
+            Bitmap bm = cache.get(k);
+            // Skip work nobody is waiting for any more (the user already moved to another tab); a prefetch always runs.
+            boolean skipped = bm == null && !prefetch && !anyLive(ws);
+            if (bm == null && !skipped) {
+                bm = decode(uri0, tw, th);
+                if (bm != null) cache.put(k, bm);
+            }
+            final Bitmap result = bm;
             h.post(() -> {
-                if (bm == null || iv.getWindowToken() == null || !uri0.equals(iv.getTag())) return;
-                apply(iv, bm, fit);
+                inFlight.remove(k);
+                if (result == null) {
+                    // A view may have joined after the skip check (switched away and straight back): load for it now.
+                    if (skipped) for (Want w : ws) if (w.live()) enqueue(k, uri0, tw, th, w); // the first starts a load, the rest join it
+                    return;
+                }
+                for (Want w : ws) if (w.live()) apply(w.iv, result, w.fit);
             });
         });
+    }
+
+    static boolean anyLive(List<Want> ws) {
+        for (Want w : ws) {
+            Object tag = w.iv.getTag(); // read off the main thread: a stale answer only costs or saves one load
+            if (w.tag.equals(tag)) return true;
+        }
+        return false;
     }
 
     void loadFirstAvailable(ImageView iv, String[] uris, boolean fit, int tw, int th) {
         if (iv == null || uris == null || uris.length == 0) return;
         StringBuilder tag = new StringBuilder("fallback:");
         for (String uri : uris) if (uri != null && !uri.isEmpty()) tag.append(uri).append('|');
-        iv.setTag(tag.toString());
+        final String t = tag.toString();
+        iv.setTag(t);
         pool.execute(() -> {
             Bitmap bm = null;
             for (String uri : uris) {
@@ -63,7 +142,7 @@ class ImageLoader {
             }
             final Bitmap result = bm;
             h.post(() -> {
-                if (result == null || iv.getWindowToken() == null || !tag.toString().equals(iv.getTag())) return;
+                if (result == null || iv.getWindowToken() == null || !t.equals(iv.getTag())) return;
                 apply(iv, result, fit);
             });
         });
@@ -77,54 +156,132 @@ class ImageLoader {
 
     static String key(String u, int w, int h) { return u + "|" + w + "x" + h; }
 
+    /** Fetches once (disk cache first for http), decodes sampled, then scales down to just cover tw x th. */
     Bitmap decode(String uri0, int tw, int th) {
         boolean crop = uri0.endsWith("#cwcrop");
         String uri = crop ? uri0.substring(0, uri0.length() - 7) : uri0;
-        InputStream in = null;
-        HttpURLConnection conn = null;
         try {
+            byte[] data = bytes(uri);
+            if (data == null || data.length == 0) return null;
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
-            in = open(uri);
-            if (in == null) return null;
-            BitmapFactory.decodeStream(in, null, bounds);
-            close(in, null);
-            in = null;
+            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) { forget(uri); return null; } // not an image: drop it from disk
             int ss = 1;
-            if (tw > 0 && th > 0 && bounds.outWidth > 0 && bounds.outHeight > 0)
+            if (tw > 0 && th > 0)
                 while (bounds.outWidth / ss / 2 >= tw && bounds.outHeight / ss / 2 >= th) ss *= 2;
-            in = open(uri);
-            if (in == null) return null;
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inSampleSize = ss;
-            Bitmap b0 = BitmapFactory.decodeStream(in, null, o);
-            if (crop && b0 != null) {
+            Bitmap b0 = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            if (b0 == null) { forget(uri); return null; }
+            if (crop) {
                 int nh = Math.max(1, Math.round(b0.getHeight() * 0.80f));
                 Bitmap cut = Bitmap.createBitmap(b0, 0, 0, b0.getWidth(), nh);
                 if (cut != b0) b0.recycle();
                 b0 = cut;
             }
-            return b0;
-        } catch (Exception e) {
+            return fitTo(b0, tw, th);
+        } catch (Exception | OutOfMemoryError e) {
             android.util.Log.w("ShieldHome", "img " + uri + " " + e);
             return null;
-        } finally {
-            close(in, conn);
         }
     }
 
-    InputStream open(String uri) throws Exception {
-        if (uri.startsWith("http")) {
-            HttpURLConnection c = (HttpURLConnection) new java.net.URL(uri).openConnection();
-            c.setConnectTimeout(5000);
-            c.setReadTimeout(8000);
-            return c.getInputStream();
-        }
-        return ctx.getContentResolver().openInputStream(Uri.parse(uri));
+    /** Scales down so the bitmap just covers tw x th (centre-crop size), keeping memory per thumbnail small. */
+    static Bitmap fitTo(Bitmap b, int tw, int th) {
+        if (tw <= 0 || th <= 0) return b;
+        float s = Math.max(tw / (float) b.getWidth(), th / (float) b.getHeight());
+        if (s >= 0.9f) return b; // close enough: not worth a resample
+        int w = Math.max(1, Math.round(b.getWidth() * s)), ht = Math.max(1, Math.round(b.getHeight() * s));
+        Bitmap out = Bitmap.createScaledBitmap(b, w, ht, true);
+        if (out != b) b.recycle();
+        return out;
     }
 
-    static void close(InputStream in, HttpURLConnection c) {
-        try { if (in != null) in.close(); } catch (Exception ignored) {}
-        if (c != null) c.disconnect();
+    byte[] bytes(String uri) throws Exception {
+        if (!uri.startsWith("http")) {
+            try (InputStream in = ctx.getContentResolver().openInputStream(Uri.parse(uri))) { return in == null ? null : readAll(in); }
+        }
+        File f = diskFile(uri);
+        if (f != null && f.length() > 0) {
+            try (InputStream in = new java.io.FileInputStream(f)) { byte[] b = readAll(in); f.setLastModified(System.currentTimeMillis()); return b; }
+            catch (IOException e) { f.delete(); }
+        }
+        byte[] data;
+        try { data = download(uri); }
+        catch (IOException first) { data = download(uri); } // one retry: a TV on Wi-Fi drops the odd connection
+        if (data != null && f != null) store(f, data);
+        return data;
+    }
+
+    /** GET with manual redirects (HttpURLConnection will not follow http to https on its own). */
+    static byte[] download(String uri) throws IOException {
+        String at = uri;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(at).openConnection();
+            try {
+                c.setConnectTimeout(CONNECT_MS);
+                c.setReadTimeout(READ_MS);
+                c.setInstanceFollowRedirects(false);
+                c.setRequestProperty("User-Agent", UA);
+                c.setRequestProperty("Accept", "image/webp,image/*;q=0.9,*/*;q=0.5");
+                int code = c.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = c.getHeaderField("Location");
+                    if (loc == null) return null;
+                    at = new URL(new URL(at), loc).toString();
+                    continue;
+                }
+                if (code != HttpURLConnection.HTTP_OK) { android.util.Log.w("ShieldHome", "img http " + code + " " + uri); return null; }
+                try (InputStream in = c.getInputStream()) { return readAll(in); }
+            } finally { c.disconnect(); }
+        }
+        return null;
+    }
+
+    static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
+        byte[] buf = new byte[16 * 1024];
+        int n, total = 0;
+        while ((n = in.read(buf)) > 0) {
+            total += n;
+            if (total > MAX_BYTES) throw new IOException("image over " + MAX_BYTES + " bytes");
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    File diskFile(String uri) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-1").digest(uri.getBytes("UTF-8"));
+            StringBuilder s = new StringBuilder(40);
+            for (byte b : d) s.append(Character.forDigit((b >> 4) & 15, 16)).append(Character.forDigit(b & 15, 16));
+            return new File(diskDir, s.toString());
+        } catch (Exception e) { return null; }
+    }
+
+    void forget(String uri) { if (uri.startsWith("http")) { File f = diskFile(uri); if (f != null) f.delete(); } }
+
+    /** Write to a temp file, then rename, so a half-written file is never read back. */
+    void store(File f, byte[] data) {
+        File tmp = new File(diskDir, f.getName() + "." + Thread.currentThread().getId() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(data); }
+        catch (IOException e) { tmp.delete(); return; }
+        if (!tmp.renameTo(f)) { tmp.delete(); return; }
+        boolean trim;
+        synchronized (this) { trim = ++writesSinceTrim >= TRIM_EVERY; if (trim) writesSinceTrim = 0; }
+        if (trim) trimDisk();
+    }
+
+    /** Oldest-used first until the folder is under DISK_BYTES. */
+    synchronized void trimDisk() {
+        File[] files = diskDir.listFiles();
+        if (files == null) return;
+        long total = 0;
+        for (File f : files) total += f.length();
+        if (total <= DISK_BYTES) return;
+        List<File> sorted = new ArrayList<>(java.util.Arrays.asList(files));
+        java.util.Collections.sort(sorted, (x, y) -> Long.compare(x.lastModified(), y.lastModified()));
+        for (File f : sorted) { if (total <= DISK_BYTES) break; total -= f.length(); f.delete(); }
     }
 }

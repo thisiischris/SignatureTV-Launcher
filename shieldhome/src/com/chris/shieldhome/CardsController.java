@@ -198,7 +198,7 @@ class CardsController {
     void refreshCards(){
         if (a.cardRow==null) return;
         if(focusApp!=null){
-            List<Object[]> programs=a.tv.guideItems(focusApp);
+            List<Object[]> programs=a.tv.guide(focusApp);
             if(programs.isEmpty()){ focusApp=null; if(a.tab!=0){ a.applyTabs(); refreshCards(); return; } }
             else {
                 StringBuilder sb=new StringBuilder(cardSig());

@@ -224,36 +224,62 @@ class TvData {
         } catch (Exception e) { android.util.Log.w("ShieldHome", "recs " + e); }
         return n;
     }
+    /** v138: guide tiles per app, refreshed off the UI thread by kickData, so tab switches never query the TV provider on the main thread. */
+    final Map<String, List<Object[]>> guideCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Cached guide tiles for pkg; a miss (e.g. a tab source picked a moment ago) is queried now and cached. */
+    List<Object[]> guide(String pkg){
+        List<Object[]> hit=guideCache.get(pkg); if(hit!=null) return hit;
+        List<Object[]> fresh=guideItems(pkg); guideCache.put(pkg, fresh); return fresh;
+    }
+    /** Re-queries pkgs in one pass per table and replaces their cache entries (background thread). */
+    void refreshGuides(Collection<String> pkgs){
+        Map<String,List<Object[]>> m=guideItems(new HashSet<>(pkgs));
+        for (String p: pkgs){ List<Object[]> l=m.get(p); guideCache.put(p, l!=null?l:new ArrayList<>()); }
+    }
     /** Guide tiles for a launchable app, ordered TIF programs by channel then preview programs by channel/weight. */
     List<Object[]> guideItems(String pkg){
-        List<Object[]> out=new ArrayList<>(); Set<Long> channelIds=new HashSet<>(), previewChannelIds=new HashSet<>();
+        List<Object[]> l=guideItems(Collections.singleton(pkg)).get(pkg);
+        return l!=null?l:new ArrayList<>();
+    }
+    /** Guide tiles for several apps from one query per table; only apps with tiles get an entry. */
+    Map<String,List<Object[]>> guideItems(Set<String> pkgs){
+        Map<String,List<Object[]>> out=new HashMap<>(); if(pkgs.isEmpty()) return out;
+        Map<Long,String> channelOwner=new HashMap<>(); Map<Long,String> previewOwner=new HashMap<>();
         Map<Long,Object[]> current=new LinkedHashMap<>(); Map<Long,Long> currentStart=new HashMap<>();
         long now=System.currentTimeMillis();
-        try(Cursor c=a.getContentResolver().query(TvContract.Channels.CONTENT_URI,null,null,null,null)){
+        String[] chCols={TvContract.Channels._ID, TvContract.Channels.COLUMN_PACKAGE_NAME, TvContract.Channels.COLUMN_TYPE};
+        try(Cursor c=a.getContentResolver().query(TvContract.Channels.CONTENT_URI,chCols,null,null,null)){
             while(c!=null&&c.moveToNext()){
                 long id=l(c,"_id"); String owner=s(c,"package_name");
-                if(pkg.equals(owner)) {
-                    if(TvContract.Channels.TYPE_PREVIEW.equals(s(c,"type"))) previewChannelIds.add(id);
-                    else channelIds.add(id);
-                }
+                if(owner==null||!pkgs.contains(owner)) continue;
+                if(TvContract.Channels.TYPE_PREVIEW.equals(s(c,"type"))) previewOwner.put(id, owner); else channelOwner.put(id, owner);
             }
         }catch(Exception e){android.util.Log.w("ShieldHome","guide channels "+e);}
-        try(Cursor c=a.getContentResolver().query(TvContract.Programs.CONTENT_URI,null,null,null,TvContract.Programs.COLUMN_CHANNEL_ID+" ASC, "+TvContract.Programs.COLUMN_START_TIME_UTC_MILLIS+" ASC")){
-            while(c!=null&&c.moveToNext()){
-                long channel=l(c,"channel_id"), start=l(c,"start_time_utc_millis"), end=l(c,"end_time_utc_millis");
-                if(!channelIds.contains(channel)||start>now||end<=now)continue;
-                Object[] item=guideItem(c,pkg); if(item==null)continue;
-                Long prior=currentStart.get(channel); if(prior==null||start>prior){current.put(channel,item);currentStart.put(channel,start);}
-            }
-        }catch(Exception e){android.util.Log.w("ShieldHome","guide programs "+e);}
-        out.addAll(current.values());
+        if(!channelOwner.isEmpty()){ // most streaming apps publish no TIF channels: skip the (large) Programs table entirely
+            StringBuilder in=new StringBuilder(); for(Long id: channelOwner.keySet()){ if(in.length()>0) in.append(','); in.append(id); }
+            String sel=TvContract.Programs.COLUMN_CHANNEL_ID+" IN ("+in+") AND "+TvContract.Programs.COLUMN_START_TIME_UTC_MILLIS+"<=? AND "+TvContract.Programs.COLUMN_END_TIME_UTC_MILLIS+">?";
+            String[] args={String.valueOf(now), String.valueOf(now)};
+            try(Cursor c=a.getContentResolver().query(TvContract.Programs.CONTENT_URI,null,sel,args,TvContract.Programs.COLUMN_CHANNEL_ID+" ASC, "+TvContract.Programs.COLUMN_START_TIME_UTC_MILLIS+" ASC")){
+                while(c!=null&&c.moveToNext()){
+                    long channel=l(c,"channel_id"), start=l(c,"start_time_utc_millis"), end=l(c,"end_time_utc_millis");
+                    String owner=channelOwner.get(channel);
+                    if(owner==null||start>now||end<=now)continue;
+                    Object[] item=guideItem(c,owner); if(item==null)continue;
+                    Long prior=currentStart.get(channel); if(prior==null||start>prior){current.put(channel,item);currentStart.put(channel,start);}
+                }
+            }catch(Exception e){android.util.Log.w("ShieldHome","guide programs "+e);}
+            for(Object[] item: current.values()) out.computeIfAbsent((String)item[0], k->new ArrayList<>()).add(item);
+        }
+        if(previewOwner.isEmpty()) return out;
         String order=TvContract.PreviewPrograms.COLUMN_CHANNEL_ID+" ASC, "+TvContract.PreviewPrograms.COLUMN_WEIGHT+" DESC";
         try(Cursor c=a.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,null,null,null,order)){
             while(c!=null&&c.moveToNext()){
-                if(!pkg.equals(s(c,"package_name")))continue;
+                String owner=s(c,"package_name");
+                if(owner==null||!pkgs.contains(owner))continue;
                 int channelColumn=c.getColumnIndex("channel_id");
-                if(channelColumn>=0 && !previewChannelIds.contains(c.getLong(channelColumn)))continue;
-                Object[] item=guideItem(c,pkg); if(item!=null)out.add(item);
+                if(channelColumn>=0 && !owner.equals(previewOwner.get(c.getLong(channelColumn))))continue;
+                Object[] item=guideItem(c,owner); if(item!=null) out.computeIfAbsent(owner, k->new ArrayList<>()).add(item);
             }
         }catch(Exception e){android.util.Log.w("ShieldHome","guide preview "+e);}
         return out;

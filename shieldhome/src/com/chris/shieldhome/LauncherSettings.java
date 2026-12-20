@@ -77,7 +77,7 @@ class LauncherSettings {
     boolean pillOn(int index){ return (a.unlock.on()||index<FREE_TABS)&&flag(pillKey(index,"on"),index==0); }
     String pillName(int index){ String n=a.prefs().getString(pillKey(index,"name"),"").trim(); return n.isEmpty()?PILL_DEFAULTS[index]:n; }
     /** Resolves a saved app source only when installed, visible and publishing guide tiles. */
-    String refreshPillSrc(int index){ String saved=a.prefs().getString(pillKey(index,"src"), SRC_LIVE); if(SRC_LIVE.equals(saved)){ effectivePillSrc[index]=a.live!=null&&a.live.available()?SRC_LIVE:null; return effectivePillSrc[index]; } effectivePillSrc[index]=appLabel(saved)==null||a.tv.guideItems(saved).isEmpty()?null:saved; return effectivePillSrc[index]; }
+    String refreshPillSrc(int index){ String saved=a.prefs().getString(pillKey(index,"src"), SRC_LIVE); if(SRC_LIVE.equals(saved)){ effectivePillSrc[index]=a.live!=null&&a.live.available()?SRC_LIVE:null; return effectivePillSrc[index]; } effectivePillSrc[index]=appLabel(saved)==null||a.tv.guide(saved).isEmpty()?null:saved; return effectivePillSrc[index]; }
     boolean pillShown(int index){ return pillOn(index)&&refreshPillSrc(index)!=null; }
     String pillSrc(int index){ return effectivePillSrc[index]; }
     /** Label of a launchable app (app grid list), or null. */
@@ -302,7 +302,9 @@ class LauncherSettings {
         int index=from.index; refreshPillSrc(index);
         List<Choice> ch=new ArrayList<>();
         if (a.live!=null && a.live.available()) ch.add(new Choice(SRC_LIVE, LiveTv.LABEL)); // dev builds only
-        for (String[] ap: a.folders.apps(false)) { List<Object[]> guide=a.tv.guideItems(ap[0]); if(!guide.isEmpty()) ch.add(new Choice(ap[0], ap[2])); }
+        List<String[]> apps=a.folders.apps(false); Set<String> pkgs=new HashSet<>(); for (String[] ap: apps) pkgs.add(ap[0]);
+        Map<String,List<Object[]>> guides=a.tv.guideItems(pkgs); // one pass per TV provider table, not one per app
+        for (String[] ap: apps) if (guides.containsKey(ap[0])) ch.add(new Choice(ap[0], ap[2]));
         String src=pillSrc(index); Choice at=ch.isEmpty()?null:ch.get(0);
         for (Choice c: ch) if (c.src.equals(src)){ at=c; break; }
         if(at!=null) at.current=true; subRows.addAll(ch);

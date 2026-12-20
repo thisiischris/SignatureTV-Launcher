@@ -269,22 +269,24 @@ public class MainActivity extends Activity {
         c.drawRoundRect(pad-s, pad-s, pad+w+s, pad+h+s, r+s, r+s, bl);
         glowBmps.put(k, bm); return bm;
     }
-    static final float TILE_GLOW_PEAK=0.45f, TILE_GLOW_SIGMA=4f;
+    /** v138 app-icon highlight glow (alpha mask, tinted with the accent by GlowFrame): a wide, faint bloom outside the ring
+     *  plus a tight, brighter glow hugging it, so the ring reads as lit rather than drawn. Blur radii in units; alphas 0-255. */
+    static final float TILE_GLOW_BLOOM=10f, TILE_GLOW_RIM=2.5f; static final int TILE_GLOW_BLOOM_A=105, TILE_GLOW_RIM_A=190;
     Bitmap tileGlowBmp(int w, int h, float r){
-        String k="tile-glow:"+w+"x"+h+":"+(int)r;
+        String k="tile-glow2:"+w+"x"+h+":"+(int)r;
         Bitmap hit=glowBmps.get(k); if (hit!=null && !hit.isRecycled()) return hit;
         int pad=GlowFrame.tileHighlightPad(this), bw=w+pad*2, bh=h+pad*2;
         Bitmap bm=Bitmap.createBitmap(bw,bh,Bitmap.Config.ALPHA_8);
-        int[] pixels=new int[bw*bh];
-        float edge=p(GlowFrame.TILE_HIGHLIGHT_GAP+GlowFrame.TILE_HIGHLIGHT_STROKE), rr=r+edge, sigma=p(TILE_GLOW_SIGMA);
-        for (int y=0;y<bh;y++) for (int x=0;x<bw;x++){
-            float px=x-pad, py=y-pad, qx=Math.abs(px-w/2f)-(w/2f+edge-rr), qy=Math.abs(py-h/2f)-(h/2f+edge-rr);
-            float d=(float)(Math.hypot(Math.max(qx,0),Math.max(qy,0))+Math.min(Math.max(qx,qy),0)-rr);
-            int alpha=0;
-            if (d>0 && d<p(GlowFrame.TILE_HIGHLIGHT_FADE)){ float f=(float)Math.exp(-Math.pow(d/sigma,2)); alpha=Math.round(255*TILE_GLOW_PEAK*f); }
-            pixels[y*bw+x]=Color.argb(alpha,255,255,255);
-        }
-        bm.setPixels(pixels,0,bw,0,0,bw,bh); glowBmps.put(k,bm); return bm;
+        Canvas c=new Canvas(bm);
+        float stroke=p(GlowFrame.TILE_HIGHLIGHT_STROKE), inset=p(GlowFrame.TILE_HIGHLIGHT_GAP)+stroke/2f, rr=r+inset;
+        RectF ring=new RectF(pad-inset, pad-inset, pad+w+inset, pad+h+inset);
+        Paint bloom=new Paint(Paint.ANTI_ALIAS_FLAG); bloom.setColor(Color.argb(TILE_GLOW_BLOOM_A,255,255,255));
+        bloom.setMaskFilter(new BlurMaskFilter(p(TILE_GLOW_BLOOM), BlurMaskFilter.Blur.OUTER)); // outside the ring only: never washes over the icon
+        c.drawRoundRect(ring, rr, rr, bloom);
+        Paint rim=new Paint(Paint.ANTI_ALIAS_FLAG); rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(stroke*2f); rim.setColor(Color.argb(TILE_GLOW_RIM_A,255,255,255));
+        rim.setMaskFilter(new BlurMaskFilter(p(TILE_GLOW_RIM), BlurMaskFilter.Blur.NORMAL));
+        c.drawRoundRect(ring, rr, rr, rim);
+        glowBmps.put(k,bm); return bm;
     }
     /** v87: halo colour from a tiny sample of a tile: saturation-weighted average (so logos/accents win over white or dark fills), then lifted to a bright, slightly softened glow. */
     int glowColor(Bitmap bm){
@@ -399,10 +401,23 @@ public class MainActivity extends Activity {
             if (feat!=null) feat.removeIf(o->folders.hiddenPkg(o[0])); if (wn!=null) wn.removeIf(o->folders.hiddenPkg(o[0]));
             featuredCache=feat; wnPickCache=wn;
             if (live!=null) live.queryProvider();
+            Set<String> tabPkgs=new HashSet<>(); // v138: refresh home-tab guides here so tab switches read a cache
+            for (int i=0;i<SegBar.PILL_COUNT;i++){ String src=prefs().getString(launcher.pillKey(i,"src"), LauncherSettings.SRC_LIVE); if (!LauncherSettings.SRC_LIVE.equals(src)) tabPkgs.add(src); }
+            tv.refreshGuides(tabPkgs);
+            prefetchThumbs(wn, tabPkgs);
             appsCache=apps;
             if (postBind) h.post(()->{ if (g==dataGen) bindFromCache(); });
             return null;
         });
+    }
+    /** v138: warms the image cache with the first cards of Play Next and every home tab, so switching tabs shows art at once. */
+    static final int PREFETCH_PER_TAB=8;
+    void prefetchThumbs(List<Object[]> wn, Set<String> tabPkgs){
+        int w=p(CardsController.CARD_W), ht=p(CardsController.CARD_H);
+        List<String> uris=new ArrayList<>();
+        if (wn!=null) for (int i=0;i<Math.min(PREFETCH_PER_TAB, wn.size());i++) uris.add((String)wn.get(i)[2]);
+        for (String pkg: tabPkgs){ List<Object[]> g=tv.guideCache.get(pkg); if (g!=null) for (int i=0;i<Math.min(PREFETCH_PER_TAB, g.size());i++) uris.add((String)g.get(i)[2]); }
+        for (String u: uris) images.prefetch(u, w, ht);
     }
     void awaitData(){
         if (dataFut==null) return;

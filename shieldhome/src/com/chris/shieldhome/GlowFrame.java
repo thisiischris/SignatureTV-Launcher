@@ -9,8 +9,10 @@ import android.widget.*;
 class GlowFrame extends FrameLayout {
         /** v87: colour halo on focus, tinted from the tile's own content: peak alpha, sample size for the colour read, vertical nudge (units). */
         static final int HALO_ALPHA=105, SAMPLE_W=32, SAMPLE_H=18; static final float HALO_DY=3f;
-        static final float TILE_HIGHLIGHT_GAP=1.5f, TILE_HIGHLIGHT_STROKE=1.5f, TILE_HIGHLIGHT_FADE=12f;
-        static final int TILE_HIGHLIGHT_ALPHA=255, TILE_HIGHLIGHT_PEAK_ALPHA=115, TILE_HIGHLIGHT_OUTLINE_ALPHA=230;
+        /** v138 app-icon highlight: a thin light ring set just off the tile, wrapped in a soft accent glow (bitmap from MainActivity.tileGlowBmp).
+         *  GAP = space between tile and ring, STROKE = ring width, FADE = how far the glow reaches past the ring (units); CORE_WHITE = how far the ring colour is lifted from the accent toward white. */
+        static final float TILE_HIGHLIGHT_GAP=2.5f, TILE_HIGHLIGHT_STROKE=1.25f, TILE_HIGHLIGHT_FADE=18f, TILE_HIGHLIGHT_CORE_WHITE=0.55f;
+        static final int TILE_HIGHLIGHT_ALPHA=255, TILE_HIGHLIGHT_OUTLINE_ALPHA=225;
         final MainActivity activity; FrameLayout inner; float radius; boolean appTile, inFolder, dropHover; Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG), hp = new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG), tileHighlightPaint=new Paint(Paint.ANTI_ALIAS_FLAG), tileGlowPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG); float glow=0, fade=1; Bitmap shBm, haloBm, tileGlowBm; int shPad, tint=Color.WHITE; android.animation.ValueAnimator glowAnimator;
         Bitmap sample; Canvas sampleC;
         GlowFrame(MainActivity activity, Context c, FrameLayout in, float r){ super(c); this.activity=activity; inner=in; radius=r; setClipChildren(false); setClipToPadding(false); setClipToOutline(false); setWillNotDraw(false); setLayerType(View.LAYER_TYPE_NONE, null); forceHasOverlappingRendering(false);
@@ -49,7 +51,8 @@ class GlowFrame extends FrameLayout {
             int color=activity.theme.accentColor();
             if (tileGlowBm==null) tileGlowBm=activity.tileGlowBmp(getWidth(),getHeight(),radius);
             if (tileGlowBm!=null){ int pad=tileHighlightPad(activity); tileGlowPaint.setColor(color); tileGlowPaint.setAlpha((int)(TILE_HIGHLIGHT_ALPHA*amount)); c.drawBitmap(tileGlowBm,-pad,-pad,tileGlowPaint); }
-            tileHighlightPaint.setStyle(Paint.Style.STROKE); tileHighlightPaint.setStrokeWidth(stroke); tileHighlightPaint.setColor((color&0x00ffffff)|((int)(TILE_HIGHLIGHT_OUTLINE_ALPHA*amount)<<24));
+            float k=TILE_HIGHLIGHT_CORE_WHITE; int core=Color.rgb(Math.round(Color.red(color)+(255-Color.red(color))*k), Math.round(Color.green(color)+(255-Color.green(color))*k), Math.round(Color.blue(color)+(255-Color.blue(color))*k));
+            tileHighlightPaint.setStyle(Paint.Style.STROKE); tileHighlightPaint.setStrokeWidth(stroke); tileHighlightPaint.setColor((core&0x00ffffff)|((int)(TILE_HIGHLIGHT_OUTLINE_ALPHA*amount)<<24));
             c.drawRoundRect(-inset,-inset,getWidth()+inset,getHeight()+inset,radius+inset,radius+inset,tileHighlightPaint);
         }
     }
