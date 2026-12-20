@@ -12,7 +12,7 @@ class SegBar extends LinearLayout {
     TextView play; final TextView[] pills=new TextView[PILL_COUNT];
     View sel;
     float hx, hw, hs=1f;
-    android.animation.ValueAnimator ha, pa;
+    android.animation.ValueAnimator pa;
     final Paint trackPaint=new Paint(Paint.ANTI_ALIAS_FLAG), highlightPaint=new Paint(Paint.ANTI_ALIAS_FLAG), shadowPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
 
     SegBar(MainActivity activity){
@@ -33,12 +33,18 @@ class SegBar extends LinearLayout {
             sel=v;
             if(v!=play){ int index=tabOf(v)-1; String src=activity.launcher.refreshPillSrc(index);
                 if(LauncherSettings.SRC_LIVE.equals(src)) pick(LIVE_TAB);
-                else if(src!=null){ activity.tab=OTHER_TAB; boolean changed=!src.equals(activity.cards.focusApp); activity.cards.focusApp=src; if(changed){activity.refreshCards();activity.resetCardRow();} }
+                else if(src!=null){ activity.tab=OTHER_TAB; boolean changed=!src.equals(activity.cards.focusApp); activity.cards.focusApp=src; if(changed)cardsSoon(); }
             }else pick(PLAY_TAB);
             lift(true); slide(hw>0); color();
         }else post(()->{ if(!hasFocus()){ lift(false); slide(true); color(); } });
     }
-    void pick(int tab){ boolean changed=tab>=0&&(tab!=activity.tab||activity.cards.focusApp!=null); if(tab>=0)activity.tab=tab;activity.cards.focusApp=null;if(changed){activity.refreshCards();activity.resetCardRow();} slide(hw>0);color(); }
+    void pick(int tab){ boolean changed=tab>=0&&(tab!=activity.tab||activity.cards.focusApp!=null); if(tab>=0)activity.tab=tab;activity.cards.focusApp=null;if(changed)cardsSoon(); slide(hw>0);color(); }
+    /** v138: rebuild the card row once the tab has stopped changing for CARDS_DELAY_MS, so holding Left/Right across tabs keeps every
+     *  frame for the sliding pill instead of rebuilding cards (and starting thumbnail loads) for each tab passed on the way. */
+    static final long CARDS_DELAY_MS=110;
+    final Runnable cardsNow=this::cardsNow;
+    void cardsNow(){ activity.refreshCards(); activity.resetCardRow(); }
+    void cardsSoon(){ removeCallbacks(cardsNow); postDelayed(cardsNow, CARDS_DELAY_MS); }
     View tabSeg(){ if(activity.tab==PLAY_TAB&&play.getVisibility()==VISIBLE)return play; for(TextView t:pills)if(t.getVisibility()==VISIBLE)return t; return play; }
     View hi(){ if(sel!=null&&sel.getVisibility()==VISIBLE)return sel; return tabSeg(); }
     /** Label colour follows the moving pill: each label goes dark in proportion to how much of it the pill covers, so text changes colour as the pill flows over it. */
@@ -62,34 +68,42 @@ class SegBar extends LinearLayout {
         if(had&&!hasFocus()){if(any)active.requestFocus();else activity.focus.focusHomeApp();} size();slide(false);color();
     }
     void size(){float max=play.getPaint().measureText(play.getText().toString());for(TextView t:pills)max=Math.max(max,t.getPaint().measureText(t.getText().toString()));int width=Math.round(max)+activity.p(SEG_PAD);for(int i=0;i<getChildCount();i++)getChildAt(i).getLayoutParams().width=width;requestLayout();}
-    /** v138 flowing selector: the pill's leading edge sets off first and fast, the trailing edge follows a beat later, so the pill
-     *  stretches toward the next tab like liquid and then gathers itself there; while stretched it thins a little (FLOW_SQUISH).
-     *  FLOW_LEAD speeds the leading edge, FLOW_TRAIL delays the trailing edge (both as shares of FLOW_MS). */
-    static final int FLOW_MS=420; static final float FLOW_LEAD=1.5f, FLOW_TRAIL=0.24f, FLOW_SQUISH=0.14f;
-    static final android.view.animation.Interpolator FLOW_EASE=new android.view.animation.PathInterpolator(0.3f,0f,0.12f,1f);
-    float squish; final RectF shadowDst=new RectF();
+    /** v138 flowing selector, spring driven. Each edge of the pill is a spring pulled toward its tab's edge: the edge on the side it is
+     *  moving toward is stiff (LEAD), the other one is soft (TRAIL), so the pill stretches toward the next tab like liquid and gathers
+     *  itself there, thinning a little while stretched (FLOW_SQUISH). A new target (holding Left/Right) only moves where the springs
+     *  pull; position and speed carry on, so rapid moves blend into one smooth glide instead of restarting an animation each step. */
+    static final float LEAD_K=520f, LEAD_DAMP=0.86f, TRAIL_K=190f, TRAIL_DAMP=1f, FLOW_SQUISH=0.14f, SETTLE_PX=0.3f, SETTLE_V=6f;
+    static final float STEP_S=1f/240f, MAX_FRAME_S=1f/20f;
+    float squish, tl, tr, vl, vr; long lastFrameNs; boolean flowing; final RectF shadowDst=new RectF();
+    final Choreographer.FrameCallback flow=this::flowFrame;
     /** Every segment shares one width (size()). */
     float segRestW(){ View s=hi(); return s.getWidth()>0?s.getWidth():hw; }
     void slide(boolean animate){
         View segment=hi();float nx=segment.getLeft(),nw=segment.getWidth();
         if(nw<=0){post(()->slide(false));return;}
-        if(ha!=null)ha.cancel();
-        if(!animate||hw<=0){hx=nx;hw=nw;squish=0;invalidate();color();return;}
-        final float l0=hx,r0=hx+hw,l1=nx,r1=nx+nw,w0=hw; final boolean right=l1+r1>=l0+r0;
-        if(Math.abs(l1-l0)<0.5f&&Math.abs(r1-r0)<0.5f){squish=0;invalidate();color();return;}
-        ha=android.animation.ValueAnimator.ofFloat(0,1);ha.setDuration(FLOW_MS);ha.setInterpolator(new android.view.animation.LinearInterpolator());
-        ha.addUpdateListener(a->{
-            float u=(Float)a.getAnimatedValue();
-            float lead=FLOW_EASE.getInterpolation(Math.min(1f,u*FLOW_LEAD)), trail=FLOW_EASE.getInterpolation(Math.max(0f,(u-FLOW_TRAIL)/(1f-FLOW_TRAIL)));
-            float l=l0+(l1-l0)*(right?trail:lead), r=r0+(r1-r0)*(right?lead:trail);
-            hx=l; hw=Math.max(1f,r-l);
-            float rest=w0+(nw-w0)*lead; // the width it would have without the stretch
-            squish=FLOW_SQUISH*Math.max(0f,Math.min(1f,(hw-rest)/Math.max(1f,rest)));
-            invalidate(); color();
-        });
-        ha.start();
+        tl=nx; tr=nx+nw;
+        if(!animate||hw<=0){ stopFlow(); hx=tl; hw=nw; vl=vr=0; squish=0; invalidate(); color(); return; }
+        if(!flowing){ flowing=true; lastFrameNs=0; Choreographer.getInstance().postFrameCallback(flow); }
     }
-    @Override protected void onLayout(boolean changed,int l,int t,int r,int b){super.onLayout(changed,l,t,r,b);if(ha==null||!ha.isRunning())slide(false);color();}
+    void stopFlow(){ if(flowing){ Choreographer.getInstance().removeFrameCallback(flow); flowing=false; } }
+    void flowFrame(long now){
+        if(!flowing) return;
+        float dt=lastFrameNs==0?1f/60f:Math.min(MAX_FRAME_S,(now-lastFrameNs)/1e9f); lastFrameNs=now;
+        float l=hx, r=hx+hw; boolean right=tl+tr>=l+r;
+        float kl=right?TRAIL_K:LEAD_K, kr=right?LEAD_K:TRAIL_K, dl=right?TRAIL_DAMP:LEAD_DAMP, dr=right?LEAD_DAMP:TRAIL_DAMP;
+        float cl=2f*dl*(float)Math.sqrt(kl), cr=2f*dr*(float)Math.sqrt(kr);
+        for(float t=0;t<dt;t+=STEP_S){ float h=Math.min(STEP_S,dt-t); // small fixed steps keep the springs stable on slow frames
+            vl+=(kl*(tl-l)-cl*vl)*h; l+=vl*h; vr+=(kr*(tr-r)-cr*vr)*h; r+=vr*h; }
+        if(r-l<1f){ float m=(l+r)/2f; l=m-.5f; r=m+.5f; }
+        hx=l; hw=r-l;
+        float rest=tr-tl; squish=FLOW_SQUISH*Math.max(0f,Math.min(1f,(hw-rest)/Math.max(1f,rest)));
+        boolean settled=Math.abs(tl-l)<SETTLE_PX&&Math.abs(tr-r)<SETTLE_PX&&Math.abs(vl)<SETTLE_V&&Math.abs(vr)<SETTLE_V;
+        if(settled){ hx=tl; hw=rest; vl=vr=0; squish=0; flowing=false; }
+        else Choreographer.getInstance().postFrameCallback(flow);
+        invalidate(); color();
+    }
+    @Override protected void onDetachedFromWindow(){ stopFlow(); super.onDetachedFromWindow(); }
+    @Override protected void onLayout(boolean changed,int l,int t,int r,int b){super.onLayout(changed,l,t,r,b);if(!flowing)slide(false);color();}
     @Override protected void dispatchDraw(Canvas c){float w=getWidth(),h=getHeight(),radius=h/2;trackPaint.setColor(activity.theme.surface());c.drawRoundRect(0,0,w,h,radius,radius,trackPaint);if(hw>0){float cx=hx+hw/2,cy=h/2,sw=hw*hs,sh=h*hs*(1f-squish),sr=sh/2;
             // Shadow: one cached bitmap at the bar's rest size, stretched to the moving pill (a new bitmap per frame would pile up in the cache).
             int bw=Math.max(1,Math.round(segRestW()*hs)),bh=Math.max(1,Math.round(h*hs));Bitmap shadow=activity.shadowBmp(bw,bh,bh/2f);

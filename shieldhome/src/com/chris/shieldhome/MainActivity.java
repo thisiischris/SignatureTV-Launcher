@@ -273,7 +273,9 @@ public class MainActivity extends Activity {
      *  the tile, drawn behind it. BACKLIGHT_* is the wide bloom, CORE_* the tighter, brighter light at the edges (units). */
     static final float BACKLIGHT_BLUR=26f, BACKLIGHT_SPREAD=6f, CORE_BLUR=9f, CORE_SPREAD=2.5f;
     /** Margin a backlight bitmap needs so the blur fades to nothing before its edge (Skia blurs reach about 1.8 x the radius); too small a margin cut the glow off in a faint square. */
-    int backlightPad(float blur, float spread){ return p(blur*1.8f+spread)+2; }
+    /** v138: room for the blur to fade fully to zero. At 1.8x the blur it still ended at ~8% light, which drew a hard-edged see-through box around the selected icon (most visible on the folder glass). */
+    static final float BACKLIGHT_REACH=4f;
+    int backlightPad(float blur, float spread){ return p(blur*BACKLIGHT_REACH+spread)+2; }
     Bitmap backlightBmp(int w, int h, float r, float blur, float spread){
         String k="backlight:"+w+"x"+h+":"+(int)r+":"+blur+":"+spread;
         Bitmap hit=glowBmps.get(k); if (hit!=null && !hit.isRecycled()) return hit;
