@@ -305,7 +305,11 @@ class FolderController {
         panel.setClipChildren(false); panel.setClipToPadding(false);
         title=a.text("", TITLE, GLASS_TITLE, "sans-serif"); title.setGravity(Gravity.CENTER); title.setSingleLine(); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         panel.addView(title, new LinearLayout.LayoutParams(-1, a.p(TITLE_H)));
-        scroll=new FolderScroll(a, a.p(FOCUS_MARGIN)); scroll.setVerticalScrollBarEnabled(false); scroll.setClipToPadding(false); scroll.setClipChildren(true);
+        scroll=new FolderScroll(a, a.p(FOCUS_MARGIN)); scroll.setVerticalScrollBarEnabled(false); scroll.setClipToPadding(false);
+        // v138: clipChildren=true clipped the icon grid to its own bounds (icons + GRID_PAD), so the selected icon's glow was cut off in
+        // a hard rectangle 40 units out from the icons: the see-through box. Clip the scroll area as a whole instead (its outline), which
+        // still hides rows scrolled out of view but lets the glow fade out naturally on the glass.
+        scroll.setClipChildren(false); scroll.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS); scroll.setClipToOutline(true);
         appGrid=new GridLayout(a); appGrid.setClipChildren(false); appGrid.setClipToPadding(false);
         int pd=a.p(GRID_PAD); appGrid.setPadding(pd,pd,pd,pd);
         scroll.addView(appGrid, new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL|Gravity.TOP));
