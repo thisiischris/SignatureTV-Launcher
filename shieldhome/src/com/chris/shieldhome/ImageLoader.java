@@ -52,7 +52,9 @@ class ImageLoader {
     static final class Want {
         final ImageView iv; final String tag; final boolean fit;
         Want(ImageView iv, String tag, boolean fit){ this.iv=iv; this.tag=tag; this.fit=fit; }
-        boolean live(){ return iv.getWindowToken()!=null && tag.equals(iv.getTag()); }
+        /** Still showing this image's card. No window check: at startup the first cards are built before the window is attached, and an
+         *  image served fast from the disk cache arrived before attach, was dropped, and left those cards blank until a tab switch. */
+        boolean live(){ return tag.equals(iv.getTag()); }
     }
 
     /** {@code dataPool} is unused since v138 (images run on their own pool); kept so callers need not change. */
@@ -155,7 +157,7 @@ class ImageLoader {
             }
             final Bitmap result = bm;
             h.post(() -> {
-                if (result == null || iv.getWindowToken() == null || !t.equals(iv.getTag())) return;
+                if (result == null || !t.equals(iv.getTag())) return;
                 apply(iv, result, fit);
             });
         });
