@@ -43,6 +43,10 @@ class ImageLoader {
     final File diskDir;
     /** Loads in flight, by cache key, and the views waiting on each. Main thread only. */
     final Map<String, List<Want>> inFlight = new HashMap<>();
+    /** Queued jobs by key (main thread), so a card that wants an image already queued as a prefetch can move it to the front. */
+    final Map<String, Job> queued = new HashMap<>();
+    /** A queued load; prefetch jobs wait at the back of the queue until a visible card asks for the same image. */
+    static final class Job implements Runnable { final Runnable body; volatile boolean prefetch, started; Job(Runnable b, boolean p){ body=b; prefetch=p; } public void run(){ started=true; body.run(); } }
     int writesSinceTrim;
 
     static final class Want {
@@ -55,9 +59,10 @@ class ImageLoader {
     ImageLoader(Context ctx, ExecutorService dataPool, Handler h) {
         this.ctx = ctx.getApplicationContext();
         this.h = h;
-        // LIFO: offer() pushes to the front, so the most recent request (the tab now on screen) is taken first.
+        // v138 priority queue: loads for cards on screen go to the front (newest first, so the tab now showing wins); background
+        // prefetches go to the back in order, so a big startup prefetch never makes the first visible cards wait behind it.
         LinkedBlockingDeque<Runnable> lifo = new LinkedBlockingDeque<Runnable>() {
-            @Override public boolean offer(Runnable r) { return offerFirst(r); }
+            @Override public boolean offer(Runnable r) { return r instanceof Job && ((Job) r).prefetch ? offerLast(r) : offerFirst(r); }
         };
         ThreadPoolExecutor ex = new ThreadPoolExecutor(THREADS, THREADS, 30, TimeUnit.SECONDS, lifo);
         ex.allowCoreThreadTimeOut(true);
@@ -88,12 +93,18 @@ class ImageLoader {
     /** Main thread. Joins a load already running for this key, else starts one. want==null: prefetch. */
     void enqueue(String k, String uri0, int tw, int th, Want want) {
         List<Want> waiting = inFlight.get(k);
-        if (waiting != null) { if (want != null) waiting.add(want); return; }
+        if (waiting != null) {
+            if (want == null) return;
+            waiting.add(want);
+            Job j = queued.get(k); // still waiting at the back as a prefetch: a card on screen needs it now
+            if (j != null && j.prefetch && !j.started && ((ThreadPoolExecutor) pool).remove(j)) { j.prefetch = false; pool.execute(j); }
+            return;
+        }
         List<Want> ws = new CopyOnWriteArrayList<>();
         if (want != null) ws.add(want);
         final boolean prefetch = want == null;
         inFlight.put(k, ws);
-        pool.execute(() -> {
+        Job job = new Job(() -> {
             Bitmap bm = cache.get(k);
             // Skip work nobody is waiting for any more (the user already moved to another tab); a prefetch always runs.
             boolean skipped = bm == null && !prefetch && !anyLive(ws);
@@ -103,7 +114,7 @@ class ImageLoader {
             }
             final Bitmap result = bm;
             h.post(() -> {
-                inFlight.remove(k);
+                inFlight.remove(k); queued.remove(k);
                 if (result == null) {
                     // A view may have joined after the skip check (switched away and straight back): load for it now.
                     if (skipped) for (Want w : ws) if (w.live()) enqueue(k, uri0, tw, th, w); // the first starts a load, the rest join it
@@ -111,7 +122,9 @@ class ImageLoader {
                 }
                 for (Want w : ws) if (w.live()) apply(w.iv, result, w.fit);
             });
-        });
+        }, prefetch);
+        queued.put(k, job);
+        pool.execute(job);
     }
 
     static boolean anyLive(List<Want> ws) {
