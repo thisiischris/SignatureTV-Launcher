@@ -236,7 +236,7 @@ public class MainActivity extends Activity {
             if (x==menuPop){ if (f) menuPop=null; return; }
             x.animate().scaleX(f?sc:1f).scaleY(f?sc:1f).translationX(0).translationY(0).rotation(0).setDuration(220).setInterpolator(focusInterpolator).start();
             x.setTranslationZ(f?p(12):0);
-            if (f && !g.appTile) g.sampleTint();
+            if (f) g.sampleTint(); // app tiles too (v138): the icon highlight glows in the app's own colour
             if (g.glowAnimator!=null) g.glowAnimator.cancel();
             g.glowAnimator = android.animation.ValueAnimator.ofFloat(g.glow, f?1f:0f); g.glowAnimator.setDuration(220);
             g.glowAnimator.addUpdateListener(a->{ g.glow=(Float)a.getAnimatedValue(); g.syncHalo(); }); g.glowAnimator.start();
@@ -269,27 +269,24 @@ public class MainActivity extends Activity {
         c.drawRoundRect(pad-s, pad-s, pad+w+s, pad+h+s, r+s, r+s, bl);
         glowBmps.put(k, bm); return bm;
     }
-    /** v138 app-icon highlight glow (alpha mask, tinted with the accent by GlowFrame): a wide, faint bloom outside the ring
-     *  plus a tight, brighter glow hugging it, so the ring reads as lit rather than drawn. Blur radii in units; alphas 0-255. */
-    static final float TILE_GLOW_BLOOM=10f, TILE_GLOW_RIM=2.5f; static final int TILE_GLOW_BLOOM_A=105, TILE_GLOW_RIM_A=190;
-    Bitmap tileGlowBmp(int w, int h, float r){
-        String k="tile-glow2:"+w+"x"+h+":"+(int)r;
+    /** v138 app-icon backlight (alpha mask, tinted with the app's colour by GlowFrame): a soft rounded light slightly larger than
+     *  the tile, drawn behind it. BACKLIGHT_* is the wide bloom, CORE_* the tighter, brighter light at the edges (units). */
+    static final float BACKLIGHT_BLUR=30f, BACKLIGHT_SPREAD=7f, CORE_BLUR=9f, CORE_SPREAD=2.5f;
+    Bitmap backlightBmp(int w, int h, float r, float blur, float spread){
+        String k="backlight:"+w+"x"+h+":"+(int)r+":"+blur+":"+spread;
         Bitmap hit=glowBmps.get(k); if (hit!=null && !hit.isRecycled()) return hit;
-        int pad=GlowFrame.tileHighlightPad(this), bw=w+pad*2, bh=h+pad*2;
-        Bitmap bm=Bitmap.createBitmap(bw,bh,Bitmap.Config.ALPHA_8);
+        int pad=p(48), s=p(spread);
+        Bitmap bm=Bitmap.createBitmap(Math.max(1,w+pad*2), Math.max(1,h+pad*2), Bitmap.Config.ALPHA_8);
         Canvas c=new Canvas(bm);
-        float stroke=p(GlowFrame.TILE_HIGHLIGHT_STROKE), inset=p(GlowFrame.TILE_HIGHLIGHT_GAP)+stroke/2f, rr=r+inset;
-        RectF ring=new RectF(pad-inset, pad-inset, pad+w+inset, pad+h+inset);
-        Paint bloom=new Paint(Paint.ANTI_ALIAS_FLAG); bloom.setColor(Color.argb(TILE_GLOW_BLOOM_A,255,255,255));
-        bloom.setMaskFilter(new BlurMaskFilter(p(TILE_GLOW_BLOOM), BlurMaskFilter.Blur.OUTER)); // outside the ring only: never washes over the icon
-        c.drawRoundRect(ring, rr, rr, bloom);
-        Paint rim=new Paint(Paint.ANTI_ALIAS_FLAG); rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(stroke*2f); rim.setColor(Color.argb(TILE_GLOW_RIM_A,255,255,255));
-        rim.setMaskFilter(new BlurMaskFilter(p(TILE_GLOW_RIM), BlurMaskFilter.Blur.NORMAL));
-        c.drawRoundRect(ring, rr, rr, rim);
-        glowBmps.put(k,bm); return bm;
+        Paint bl=new Paint(Paint.ANTI_ALIAS_FLAG);
+        bl.setColor(Color.WHITE); bl.setMaskFilter(new BlurMaskFilter(p(blur), BlurMaskFilter.Blur.NORMAL));
+        c.drawRoundRect(pad-s, pad-s, pad+w+s, pad+h+s, r+s, r+s, bl);
+        glowBmps.put(k, bm); return bm;
     }
     /** v87: halo colour from a tiny sample of a tile: saturation-weighted average (so logos/accents win over white or dark fills), then lifted to a bright, slightly softened glow. */
-    int glowColor(Bitmap bm){
+    int glowColor(Bitmap bm){ return glowColor(bm, 0.03); }
+    /** minColor: share of saturated weight needed to use the colour accent over the plain average (app icons pass a lower bar so a small logo still sets the colour). */
+    int glowColor(Bitmap bm, double minColor){
         int w=bm.getWidth(), h=bm.getHeight(); int[] px=new int[w*h]; bm.getPixels(px, 0, w, 0, 0, w, h);
         double wr=0, wg=0, wb=0, wsum=0, ar=0, ag=0, ab=0; int n=0; float[] hsv=new float[3];
         for (int c: px){
@@ -300,7 +297,7 @@ public class MainActivity extends Activity {
             double wt=hsv[1]*hsv[1]*hsv[2]; wr+=r*wt; wg+=g*wt; wb+=b*wt; wsum+=wt;
         }
         if (n==0) return Color.WHITE;
-        int base = wsum>n*0.03 ? Color.rgb((int)(wr/wsum), (int)(wg/wsum), (int)(wb/wsum)) : Color.rgb((int)(ar/n), (int)(ag/n), (int)(ab/n));
+        int base = wsum>n*minColor ? Color.rgb((int)(wr/wsum), (int)(wg/wsum), (int)(wb/wsum)) : Color.rgb((int)(ar/n), (int)(ag/n), (int)(ab/n));
         Color.colorToHSV(base, hsv);
         hsv[1]=Math.min(hsv[1], 0.80f); hsv[2]=Math.max(hsv[2], 0.92f);
         return Color.HSVToColor(hsv);
