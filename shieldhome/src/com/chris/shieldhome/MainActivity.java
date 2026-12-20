@@ -271,11 +271,13 @@ public class MainActivity extends Activity {
     }
     /** v138 app-icon backlight (alpha mask, tinted with the app's colour by GlowFrame): a soft rounded light slightly larger than
      *  the tile, drawn behind it. BACKLIGHT_* is the wide bloom, CORE_* the tighter, brighter light at the edges (units). */
-    static final float BACKLIGHT_BLUR=30f, BACKLIGHT_SPREAD=7f, CORE_BLUR=9f, CORE_SPREAD=2.5f;
+    static final float BACKLIGHT_BLUR=26f, BACKLIGHT_SPREAD=6f, CORE_BLUR=9f, CORE_SPREAD=2.5f;
+    /** Margin a backlight bitmap needs so the blur fades to nothing before its edge (Skia blurs reach about 1.8 x the radius); too small a margin cut the glow off in a faint square. */
+    int backlightPad(float blur, float spread){ return p(blur*1.8f+spread)+2; }
     Bitmap backlightBmp(int w, int h, float r, float blur, float spread){
         String k="backlight:"+w+"x"+h+":"+(int)r+":"+blur+":"+spread;
         Bitmap hit=glowBmps.get(k); if (hit!=null && !hit.isRecycled()) return hit;
-        int pad=p(48), s=p(spread);
+        int pad=backlightPad(blur, spread), s=p(spread);
         Bitmap bm=Bitmap.createBitmap(Math.max(1,w+pad*2), Math.max(1,h+pad*2), Bitmap.Config.ALPHA_8);
         Canvas c=new Canvas(bm);
         Paint bl=new Paint(Paint.ANTI_ALIAS_FLAG);

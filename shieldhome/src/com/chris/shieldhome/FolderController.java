@@ -61,7 +61,13 @@ class FolderController {
         final RectF bounds=new RectF(), tmp=new RectF();
         final Matrix glassMatrix=new Matrix();
         Bitmap glass; boolean released;
-        GlassPanel(MainActivity a){ super(a); this.a=a; radius=a.p(PANEL_CORNER); setWillNotDraw(false); tintPaint.setColor(Theme.alpha(GLASS_TINT_A,darkenSurface(a.theme.surfaceRgb()))); }
+        GlassPanel(MainActivity a){ this(a, a.p(PANEL_CORNER)); }
+        /** radius 0: square glass, for a panel that clips itself to its own outline (the settings side panel). */
+        GlassPanel(MainActivity a, float radius){ super(a); this.a=a; this.radius=radius; setWillNotDraw(false); retint(); }
+        /** Tint follows the theme (call after a theme change). */
+        void retint(){ tintPaint.setColor(Theme.alpha(GLASS_TINT_A,darkenSurface(a.theme.surfaceRgb()))); invalidate(); }
+        /** Frees the captured glass but stays usable: the next capture() makes a fresh one (reused panels). */
+        void dropGlass(){ glassPaint.setShader(null); if (glass!=null){ glass.recycle(); glass=null; } }
         static int darkenSurface(int rgb){ return Color.rgb(Math.round(Color.red(rgb)*(1-GLASS_TINT_DARKEN)),Math.round(Color.green(rgb)*(1-GLASS_TINT_DARKEN)),Math.round(Color.blue(rgb)*(1-GLASS_TINT_DARKEN))); }
         /** Draws the root (background, wallpaper video/photo and the views over it, minus the overlay) into a small bitmap, blurred; falls back to the tint alone. */
         void capture(View skip){
@@ -84,6 +90,7 @@ class FolderController {
                 for (int i=0;i<GLASS_BLUR_PASSES;i++) boxBlur(small,GLASS_BLUR_R);
                 glassPaint.setShader(new BitmapShader(small,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP));
                 glassMatrix.setScale((float)pw/w,(float)ph/h); glassPaint.getShader().setLocalMatrix(glassMatrix);
+                if (glass!=null) glass.recycle(); // a reused panel (settings) captures on every open
                 glass=small; small=null;
             } catch (Exception|OutOfMemoryError ignored){
             } finally {

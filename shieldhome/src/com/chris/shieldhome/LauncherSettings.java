@@ -30,6 +30,8 @@ class LauncherSettings {
     static final int STATUS_PLAIN=1;
     static final float W=300f, TITLE=13f, TITLE_H=34f;
     static final float HEADER_H=76f, HEADER_PAD=22f, HEADER_ICON=32f, HEADER_GAP=13f, HEADER_TITLE=18f, HEADER_SUBTITLE=9.5f;
+    /** v138: header bar opacity over the glass, the soft shade under it (height in units, peak alpha), and the gap from the header to the first row (units). */
+    static final int HEADER_A=245, HEADER_SHADE_A=70; static final float HEADER_SHADE_H=10f, CONTENT_TOP=16f;
     static final float CATEGORY_H=54f, SUMMARY_TEXT=8.5f, SUMMARY_GAP=2f, CATEGORY_HINT_W=36f;
     static final long SLIDE_MS=240;
     static final long PAGE_MS=200;
@@ -158,25 +160,30 @@ class LauncherSettings {
         LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-2, -2); titleLp.leftMargin=a.p(HEADER_GAP); header.addView(words,titleLp);
         into.addView(header,new LinearLayout.LayoutParams(-1,a.p(HEADER_H)));
     }
-    class SettingsPanel extends LinearLayout {
-        final Paint gradientPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        SettingsPanel(Context c){
-            super(c); setWillNotDraw(false); setPadding(0,0,0,0);
+    /** v138: frosted glass like an open folder (captured on each open), under a darker header that reads as its own bar. */
+    class SettingsPanel extends FolderController.GlassPanel {
+        final Paint headerPaint=new Paint(Paint.ANTI_ALIAS_FLAG), headerShadePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        SettingsPanel(MainActivity c){
+            super(c, 0); setWillNotDraw(false); setPadding(0,0,0,0);
             // Clip the whole panel (background, header gradient, children) to its rounded outline; outline clipping is anti-aliased.
             setOutlineProvider(new android.view.ViewOutlineProvider(){ @Override public void getOutline(View v, Outline o){ float r=a.p(SettingsController.PANEL_R); o.setRoundRect(-(int)Math.ceil(r),0,v.getWidth()+(int)Math.ceil(r),v.getHeight(),r); } });
             setClipToOutline(true);
         }
-        /** Header gradient in the current theme's colours; built here, not per draw. */
-        void shade(){ gradientPaint.setShader(new LinearGradient(0,0,0,a.p(HEADER_H),a.theme.headerTop(),a.theme.headerBottom(),Shader.TileMode.CLAMP)); invalidate(); }
-        @Override protected void onDraw(Canvas c){ super.onDraw(c); c.drawRect(0,0,getWidth(),a.p(HEADER_H),gradientPaint); }
+        /** Header: the theme's header colour as a flat, nearly opaque bar over the glass, then a short soft shade below it so it lifts off the body. */
+        void shade(){
+            headerPaint.setColor(Theme.alpha(HEADER_A, a.theme.headerTop()));
+            int hh=a.p(HEADER_H); headerShadePaint.setShader(new LinearGradient(0,hh,0,hh+a.p(HEADER_SHADE_H),Color.argb(HEADER_SHADE_A,0,0,0),Color.TRANSPARENT,Shader.TileMode.CLAMP));
+            retint(); invalidate();
+        }
+        @Override protected void onDraw(Canvas c){ super.onDraw(c); int hh=a.p(HEADER_H); c.drawRect(0,0,getWidth(),hh,headerPaint); c.drawRect(0,hh,getWidth(),hh+a.p(HEADER_SHADE_H),headerShadePaint); }
     }
-    /** Panel body and header follow the theme (Theme.load ran before this). */
+    /** Panel body and header follow the theme (Theme.load ran before this). panelBg only shows if the glass capture failed. */
     void applyTheme(){ panelBg.setColor(a.theme.panelFill()); panel.shade(); }
     void addTopRow(LinearLayout into,Item r){ LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.p(CATEGORY_H)); if(into.getChildCount()>0)lp.topMargin=a.p(SettingsController.ROW_GAP); into.addView(r,lp); }
     void refreshMenuFlags(){ for(Item it:items) if(it instanceof MenuFlag) it.invalidate(); refreshSummaries(); }
     class Page {
         final String title; final List<Item> rows=new ArrayList<>(); final LinearLayout content=new LinearLayout(a); ScrollView view; CategoryRow opener;
-        Page(String title){this.title=title;content.setOrientation(LinearLayout.VERTICAL);content.setPadding(a.p(SettingsController.PANEL_PAD),0,a.p(SettingsController.PANEL_PAD),a.p(SettingsController.PANEL_PAD));}
+        Page(String title){this.title=title;content.setOrientation(LinearLayout.VERTICAL);content.setPadding(a.p(SettingsController.PANEL_PAD),a.p(CONTENT_TOP),a.p(SettingsController.PANEL_PAD),a.p(SettingsController.PANEL_PAD));}
     }
     String summary(Page p){
         if("General".equals(p.title)){
@@ -267,6 +274,9 @@ class LauncherSettings {
         reload();
         screen.animate().cancel(); screen.setAlpha(1f); screen.setTranslationX(-a.p(W)); screen.setVisibility(View.VISIBLE); screen.bringToFront();
         screen.animate().translationX(0).setDuration(SLIDE_MS).setInterpolator(SLIDE_EASE).start();
+        // Fresh glass of what's behind on each open: at once when the panel has been laid out before (no flash), else as soon as it has.
+        Runnable glass=new Runnable(){ public void run(){ if (!open) return; if (panel.getWidth()<=0){ panel.post(this); return; } panel.capture(screen); } };
+        if (panel.getWidth()>0) glass.run(); else panel.post(glass);
         for(Page p:pages){p.view.animate().cancel();p.view.setTranslationX(0);p.view.setVisibility(View.GONE);}
         topPage.view.animate().cancel();topPage.view.setTranslationX(0);topPage.view.setVisibility(View.VISIBLE);
         currentPage=topPage; page=topPage.view; subtitle.setText("Launcher Settings"); refreshSummaries();
