@@ -15,6 +15,8 @@ class FocusController {
     /** App-grid tiles are restored by identity (tile tag = package, or "folder:<id>" for a folder tile), so a rebuilt or reordered grid still lands on the launched app. */
     String savedKey;
     boolean backLong, pendingRestore;
+    /** Set on resume and on a Home press: the next restore lands on the home screen if the saved focus was in the app gallery. */
+    boolean homeLanding;
     /** v91: held Left/Right in the app grid repeats at the system rate (~50 ms), which crosses a 6-app row in ~0.25 s and reads as a snap
      *  to the end. Repeats (not first presses) are paced to one move per GRID_REPEAT_MS so the focus visibly walks the row. */
     static final long GRID_REPEAT_MS = 80;
@@ -23,7 +25,7 @@ class FocusController {
     FocusController(MainActivity a) { this.a = a; }
 
     void prepare() {
-        pendingRestore = true;
+        pendingRestore = true; homeLanding = true;
         if (savedSec < 0) {
             savedSec = a.prefs().getInt("f_sec", -1);
             savedIdx = a.prefs().getInt("f_idx", 0);
@@ -87,13 +89,18 @@ class FocusController {
     }
 
     boolean restoreNow() {
-        if (savedSec < 0) return false;
         if (overlayOpen() || a.editMode) return false;
+        boolean landing = homeLanding; homeLanding = false;
+        if (landing && a.drawerOpen) { savedSec = -1; savedKey = null; a.grid.setDrawer(false); focusHomeTab(); return true; } // Home pressed inside the gallery
+        if (savedSec < 0) return false;
         resolveKey();
-        if (savedSec >= 5 && !a.drawerOpen) {
-            int sec = savedSec, idx = savedIdx; String key = savedKey;
-            a.grid.setDrawer(true); // slideHome() calls remember(); keep the target we are restoring
-            savedSec = sec; savedIdx = idx; savedKey = key;
+        if (savedSec >= 5 && landing) {
+            // v138: the last focus was down in the app gallery. Launching, reinstalling or pressing Home always lands on the home
+            // screen with the gallery closed, never back inside it.
+            savedSec = -1; savedKey = null;
+            if (a.drawerOpen) a.grid.setDrawer(false);
+            focusHomeTab();
+            return true;
         }
         restore();
         return savedView() != null;

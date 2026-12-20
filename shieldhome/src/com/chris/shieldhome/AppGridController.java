@@ -47,7 +47,7 @@ class AppGridController {
     }
 
     View[] slideViews(){ return new View[]{this.a.clk, this.a.gear, this.a.topSettings, this.a.searchV, this.a.searchSplit, this.a.searchField, this.a.dimBar, this.a.heroG, this.a.tabBar, this.a.cardWrap, this.a.homeGrid}; }
-    void setDrawer(boolean on){ boolean edge=this.a.drawerOpen!=on; this.a.drawerOpen=on; this.slideHome(edge); }
+    void setDrawer(boolean on){ boolean edge=this.a.drawerOpen!=on; this.a.drawerOpen=on; if (on) this.a.wallpaper.hideLockRow(); this.slideHome(edge); }
     void fadeChrome(boolean hide){
         float a=hide?0f:1f;
         for (View v: new View[]{this.a.clk, this.a.gear, this.a.topSettings, this.a.searchV, this.a.searchSplit, this.a.searchField, this.a.dimBar}){

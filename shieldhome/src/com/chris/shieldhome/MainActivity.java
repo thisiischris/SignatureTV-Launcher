@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
     /** v121: the file picked for a settings backup or restore (Backup). */
     @Override protected void onActivityResult(int req, int res, Intent data){ super.onActivityResult(req, res, data); if(req==REQ_WALL_PHOTO){wallpaper.photoResult(res,data);if(res==RESULT_OK&&launcher.sub!=null)launcher.closeSub();} backup.onResult(req, res, data); }
     boolean heroShown(){ return heroG!=null && heroG.getVisibility()==View.VISIBLE; }
-    @Override protected void onNewIntent(Intent i){ super.onNewIntent(i); focus.restoreNow(); }
+    @Override protected void onNewIntent(Intent i){ super.onNewIntent(i); focus.homeLanding=true; focus.restoreNow(); }
     boolean editLp=false;
     @Override public void onWindowFocusChanged(boolean has){ super.onWindowFocusChanged(has); if (!has && dimSlide) closeDimSlide(); }
     @Override public boolean dispatchKeyEvent(KeyEvent e){

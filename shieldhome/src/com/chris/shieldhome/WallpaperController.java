@@ -97,6 +97,8 @@ class WallpaperController implements TextureView.SurfaceTextureListener {
             else v.animate().alpha(0f).translationY(a.p(LOCK_IN_DY)).scaleX(LOCK_IN_SCALE).scaleY(LOCK_IN_SCALE).setDuration(LOCK_OUT_MS).setInterpolator(HeroController.DOTS_EASE).start();
         }
     }
+    /** v138: the app gallery covers the home screen; the lock and its arrows must not stay drawn on top of it. They come back on focus (focusLock). */
+    void hideLockRow(){ if (row==null) return; for (LockButton v: row){ v.animate().cancel(); v.setAlpha(0f); v.setTranslationZ(0); } }
     /** Quick pop on the arrow matching a Left/Right: scale down + brighter fill + nudge toward its side, then back. */
     void pressArrow(LockButton b){
         b.animate().cancel(); b.setFlash(true); b.setAlpha(1f); b.setTranslationY(0);
