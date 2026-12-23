@@ -22,7 +22,7 @@ class LauncherSettings {
     static final int NAME_MAX=20, FREE_TABS=2;
     /** Home Tab source for the dev-only Live TV row (LiveTv); release builds treat it as "no app chosen". */
     static final String SRC_LIVE="@live";
-    static final String HOME_TABS="Home Tabs", CHOOSE_APP="Choose app";
+    static final String HOME_TABS="Home Tabs", CHOOSE_APP="Choose app", MOVE_NOTE="Press Left or Right on a tab to move it.";
     static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
     /** v118 status group: Clock size and Status style (int indexes into CLOCK_SIZES / STATUS_STYLES, 0 = today's pill) and the hourly forecast row. */
     static final String PREF_CLOCK_SIZE="clock_size", PREF_STATUS_STYLE="status_style", PREF_HOURLY_ON="hourly_on";
@@ -143,6 +143,7 @@ class LauncherSettings {
         currentPage=top; page=top.view; page.setVisibility(View.VISIBLE);
         for(Page p:pages)for(Item it:p.rows){items.add(it);if(it instanceof CategoryRow)addTopRow(p.content,it);else addRow(p.content,it);}
         pinRows.add(addNote(privacy.content, PIN_NOTE, -2));
+        addNote(pills.content, MOVE_NOTE, -2);
         addNote(about.content, CREDIT, a.p(CREDIT_H));
         for(Item it:top.rows){items.add(it);addTopRow(top.content,it);}
         syncSubs();
@@ -436,10 +437,16 @@ class LauncherSettings {
             pt.setTextSize(a.p(SettingsController.Row.LABEL));pt.setColor(fo?SettingsController.Row.FG_FOCUS:SUMMARY_COLOR);if(locked()){drawLock(c,w,h,fo);return;}String hint=NEXT.trim();c.drawText(hint,w-a.p(SettingsController.Row.PAD)-pt.measureText(hint),baseline(h),pt);
         }
     }
-    /** Home Tabs list row: opens the tab's page; the line under it says what the tab shows (its app, after its name when that differs) or "Off". */
+    /** Home Tabs list row: Centre opens the tab's page, Left/Right moves the tab one place earlier/later on the home screen and focus follows it; the line under it says what the tab shows (its app, after its name when that differs) or "Off". */
     class TabRow extends CategoryRow {
         final int index;
         TabRow(Page target,int index){ super(target); this.index=index; }
+        @Override void act(int k){
+            if(ok(k)){ super.act(k); return; }
+            int to=index+(k==KeyEvent.KEYCODE_DPAD_RIGHT?1:-1);
+            if(to<0||to>=SegBar.PILL_COUNT||tabLocked(to)) return;
+            swapTabs(index,to); currentPage.rows.get(to).requestFocus();
+        }
         @Override boolean locked(){ return tabLocked(index); }
         @Override String summary(){
             if(!pillOn(index)) return "Off";
@@ -447,6 +454,15 @@ class LauncherSettings {
             if(app==null) return CHOOSE_APP;
             return name.equals(app)||name.equals(PILL_DEFAULTS[index])?app:name+" · "+app;
         }
+    }
+    /** Swaps two tabs' saved settings (on/off, name, app). Values are written out in full, since the "on" default differs per slot. */
+    void swapTabs(int x,int y){
+        boolean onX=flag(pillKey(x,"on"),x==0), onY=flag(pillKey(y,"on"),y==0);
+        String nameX=a.prefs().getString(pillKey(x,"name"),""), nameY=a.prefs().getString(pillKey(y,"name"),"");
+        String srcX=a.prefs().getString(pillKey(x,"src"),SRC_LIVE), srcY=a.prefs().getString(pillKey(y,"src"),SRC_LIVE);
+        a.prefs().edit().putBoolean(pillKey(x,"on"),onY).putString(pillKey(x,"name"),nameY).putString(pillKey(x,"src"),srcY)
+            .putBoolean(pillKey(y,"on"),onX).putString(pillKey(y,"name"),nameX).putString(pillKey(y,"src"),srcX).apply();
+        reload(); applyLive();
     }
     boolean tabLocked(int index){ return !a.unlock.on()&&index>=FREE_TABS; }
     /** Switch at the top of a tab's page; the App/Name rows under it hide while it is off. */
