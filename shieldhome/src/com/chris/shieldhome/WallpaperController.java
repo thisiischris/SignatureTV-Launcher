@@ -79,12 +79,14 @@ class WallpaperController implements TextureView.SurfaceTextureListener {
     /** Lock button exists (focusable, transparent until focused) only while the wallpaper is on (featured card off). */
     void syncLock(boolean on){
         on=on && providerPackage()!=null;
-        lock.setFocusable(on && !this.a.grid.behindLocked());
-        if (on==lockShown()) return;
+        if (on==lockShown()){ syncLockFocus(); return; }
         lock.animate().cancel();
         if (!on && lock.isFocused()) a.focus.tabV().requestFocus();
         for (LockButton v: row){ v.animate().cancel(); v.setAlpha(0f); v.setVisibility(on?View.VISIBLE:View.GONE); }
+        syncLockFocus();
     }
+    /** The one rule for when the lock can take focus: shown, on the home screen (not under the app gallery) and not behind an overlay. */
+    void syncLockFocus(){ if (lock!=null) lock.setFocusable(lockShown() && !a.drawerOpen && !a.grid.behindLocked()); }
     /** The lock and its arrows fade/slide in together when the lock gets focus and out when it loses it. */
     void focusLock(boolean f){
         for (LockButton v: row){

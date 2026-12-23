@@ -47,7 +47,7 @@ class AppGridController {
     }
 
     View[] slideViews(){ return new View[]{this.a.clk, this.a.gear, this.a.topSettings, this.a.searchV, this.a.searchSplit, this.a.searchField, this.a.dimBar, this.a.heroG, this.a.tabBar, this.a.cardWrap, this.a.homeGrid}; }
-    void setDrawer(boolean on){ boolean edge=this.a.drawerOpen!=on; this.a.drawerOpen=on; if (on) this.a.wallpaper.hideLockRow(); this.slideHome(edge); }
+    void setDrawer(boolean on){ boolean edge=this.a.drawerOpen!=on; this.a.drawerOpen=on; if (on) this.a.wallpaper.hideLockRow(); this.a.wallpaper.syncLockFocus(); this.slideHome(edge); }
     void fadeChrome(boolean hide){
         float a=hide?0f:1f;
         for (View v: new View[]{this.a.clk, this.a.gear, this.a.topSettings, this.a.searchV, this.a.searchSplit, this.a.searchField, this.a.dimBar}){
@@ -162,8 +162,18 @@ class AppGridController {
         String sig=homeSig(all);
         if (focusIdx<0 && sig.equals(this.a.homeBindSig) && this.a.homeGrid.getChildCount()==all.size()) return;
         this.a.homeBindSig=sig;
-        this.a.homeGrid.removeAllViews();
-        for (int i=0;i<all.size();i++) this.a.homeGrid.addView(homeTile(all.get(i), i), gridLp(i));
+        // Focus moves straight from the old tile to its replacement (same app, else same position) before the old tiles go. Removing the
+        // focused tile first would make Android hand focus to the first focusable view on screen, which was the wallpaper lock.
+        int old=this.a.homeGrid.getChildCount(), at=this.a.homeGrid.indexOfChild(this.a.homeGrid.getFocusedChild());
+        Object tag=at<0?null:this.a.homeGrid.getChildAt(at).getTag();
+        int next=at<0?-1:Math.min(at, all.size()-1);
+        for (int i=0;i<all.size();i++){ View t=homeTile(all.get(i), i); this.a.homeGrid.addView(t, gridLp(i)); if (tag!=null && tag.equals(t.getTag())) next=i; }
+        if (next>=0){
+            final GlowFrame keep=(GlowFrame)this.a.homeGrid.getChildAt(old+next); keep.requestFocus();
+            this.a.h.post(()->{ if (keep.isFocused()){ keep.sampleTint(); keep.syncHalo(); } }); // its colour can only be read once it is laid out
+        }
+        this.a.homeGrid.removeViews(0, old);
+        if (next>=0 && this.a.drawerOpen && next/6!=at/6) slideHome(); // the app moved to another row: keep it on screen
         syncPeek();
         ViewGroup.LayoutParams lp=this.a.homeGrid.getLayoutParams();
         if (lp!=null){ int height=rowH()*Math.max(1,(all.size()+5)/6); if (lp.height!=height){ lp.height=height; this.a.homeGrid.setLayoutParams(lp); } }
@@ -174,8 +184,9 @@ class AppGridController {
         }
         this.a.folders.refresh();
     }
-    /** Rebuild signature: mode, drag, drawer and the grid model (order, folder names and contents, pins). */
-    String homeSig(List<String[]> l){ return (this.a.editMode?"E":"N")+"|"+this.a.dragIdx+"|"+(this.a.drawerOpen?"D":"H")+"|"+this.a.folders.sig(l); }
+    /** Rebuild signature: mode, drag and the grid model (order, folder names and contents, pins). Not the drawer: tiles are the same either way,
+     *  and counting it made the first data refresh after opening the gallery rebuild the grid under the focus. */
+    String homeSig(List<String[]> l){ return (this.a.editMode?"E":"N")+"|"+this.a.dragIdx+"|"+this.a.folders.sig(l); }
     /** Grid tile for an app or a folder (FolderController entry); both drag, hold for a menu and take the icon highlight. */
     View homeTile(final String[] item, final int i){
         final GlowFrame g = (GlowFrame)(FolderController.isFolder(item) ? this.a.folders.tile(item) : this.a.appTile(item[0], item[1], item[2]));
@@ -574,7 +585,7 @@ class AppGridController {
                 else if (c==this.a.dimBar) c.setFocusable(false);
                 else c.setFocusable(true);
             }
-            else if (c==this.a.wallpaper.lock) c.setFocusable(!on && this.a.wallpaper.lockShown());
+            else if (c==this.a.wallpaper.lock) this.a.wallpaper.syncLockFocus();
         }
     }
     void closeMenu(){ closeMenu(true); }
