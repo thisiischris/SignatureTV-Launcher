@@ -93,6 +93,9 @@ class LauncherSettings {
         try { android.content.Intent li=a.pm.getLeanbackLaunchIntentForPackage(src); android.graphics.drawable.Drawable d=a.pm.getApplicationBanner(src); if(d==null&&li!=null)d=a.pm.getActivityBanner(li); if(d==null)d=a.pm.getApplicationIcon(src); return d; } catch(Exception e){ return null; }
     }
 
+    /** Fits d inside the box, centred, keeping its proportions. */
+    void fitDrawable(android.graphics.drawable.Drawable d,int x,int y,int w,int h){ int iw=d.getIntrinsicWidth(), ih=d.getIntrinsicHeight(); if(iw<=0||ih<=0){d.setBounds(x,y,x+w,y+h);return;} float scale=Math.min(w/(float)iw,h/(float)ih); int dw=Math.round(iw*scale), dh=Math.round(ih*scale); int l=x+(w-dw)/2,t=y+(h-dh)/2; d.setBounds(l,t,l+dw,t+dh); }
+
     void build(){
         screen=new FrameLayout(a); screen.setBackgroundColor(Color.TRANSPARENT); screen.setVisibility(View.GONE);
         panel=new SettingsPanel(a); panel.setOrientation(LinearLayout.VERTICAL);
@@ -421,12 +424,14 @@ class LauncherSettings {
         final Page target;
         CategoryRow(Page target){super(target.title);this.target=target;}
         String summary(){return LauncherSettings.this.summary(target);}
+        /** Draws anything before the text and returns the width it takes (none by default). */
+        float lead(Canvas c,float h,boolean fo){ return 0; }
         @Override void act(int k){if(ok(k)){target.opener=this;showPage(target,false);}}
         @Override void value(Canvas c,float w,float h,boolean fo){ }
         @Override protected void onDraw(Canvas c){
             float w=getWidth(),h=getHeight();boolean fo=isFocused(); if(fo)drawFocus(c,w,h);
             pt.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));pt.setTextSize(a.p(SettingsController.Row.LABEL));pt.setColor(fo?SettingsController.Row.FG_FOCUS:Color.WHITE);
-            float left=a.p(SettingsController.Row.PAD);
+            float left=a.p(SettingsController.Row.PAD)+lead(c,h,fo); pt.setColor(fo?SettingsController.Row.FG_FOCUS:Color.WHITE);
             // Centre the two-line block: title baseline, then the summary below it.
             Paint.FontMetrics tf=pt.getFontMetrics(); pt.setTextSize(a.p(SUMMARY_TEXT)); Paint.FontMetrics sf=pt.getFontMetrics(); pt.setTextSize(a.p(SettingsController.Row.LABEL));
             float block=tf.descent-tf.ascent+a.p(SUMMARY_GAP)+sf.descent-sf.ascent, titleY=(h-block)/2f-tf.ascent;
@@ -437,10 +442,24 @@ class LauncherSettings {
             pt.setTextSize(a.p(SettingsController.Row.LABEL));pt.setColor(fo?SettingsController.Row.FG_FOCUS:SUMMARY_COLOR);if(locked()){drawLock(c,w,h,fo);return;}String hint=NEXT.trim();c.drawText(hint,w-a.p(SettingsController.Row.PAD)-pt.measureText(hint),baseline(h),pt);
         }
     }
-    /** Home Tabs list row: Centre opens the tab's page, Left/Right moves the tab one place earlier/later on the home screen and focus follows it; the line under it says what the tab shows (its app, after its name when that differs) or "Off". */
+    /** Home Tabs list row: Centre opens the tab's page, Left/Right moves the tab one place earlier/later on the home screen and focus follows it; the line under it says what the tab shows (its app, after its name when that differs) and whether it is off. */
     class TabRow extends CategoryRow {
         final int index;
+        /** App picture before the text: a banner-shaped tile (units), empty when no app is chosen, dimmed while the tab is off. */
+        static final float TILE_W=46f, TILE_H=26f, TILE_CORNER=5f, TILE_GAP=12f; static final int TILE_OFF_ALPHA=110;
+        final Path tileClip=new Path(); String iconSrc; android.graphics.drawable.Drawable icon;
         TabRow(Page target,int index){ super(target); this.index=index; }
+        @Override float lead(Canvas c,float h,boolean fo){
+            String src=pillSrc(index);
+            if(!Objects.equals(src,iconSrc)){ iconSrc=src; icon=srcIcon(src); }
+            int x=a.p(SettingsController.Row.PAD), w=a.p(TILE_W), th=a.p(TILE_H), y=Math.round((h-th)/2f); float r=a.p(TILE_CORNER);
+            int save=c.saveLayerAlpha(x,y,x+w,y+th,pillOn(index)?255:TILE_OFF_ALPHA);
+            tileClip.rewind(); tileClip.addRoundRect(x,y,x+w,y+th,r,r,Path.Direction.CW);
+            pt.setColor(fo?Color.argb(icon==null?40:215,22,22,30):Color.argb(28,255,255,255)); c.drawPath(tileClip,pt);
+            if(icon!=null){ c.clipPath(tileClip); fitDrawable(icon,x,y,w,th); icon.draw(c); }
+            c.restoreToCount(save);
+            return w+a.p(TILE_GAP);
+        }
         @Override void act(int k){
             if(ok(k)){ super.act(k); return; }
             int to=index+(k==KeyEvent.KEYCODE_DPAD_RIGHT?1:-1);
@@ -449,8 +468,8 @@ class LauncherSettings {
         }
         @Override boolean locked(){ return tabLocked(index); }
         @Override String summary(){
-            if(!pillOn(index)) return "Off";
             String src=pillSrc(index), app=src==null?null:srcLabel(src), name=pillName(index);
+            if(!pillOn(index)) return app==null?"Off":app+" · Off";
             if(app==null) return CHOOSE_APP;
             return name.equals(app)||name.equals(PILL_DEFAULTS[index])?app:name+" · "+app;
         }
@@ -524,7 +543,6 @@ class LauncherSettings {
         App(int index){ super("App");this.index=index; }
         @Override String text(){ return srcLabel(pillSrc(index)); }
         @Override protected void onDraw(Canvas c){ super.onDraw(c); android.graphics.drawable.Drawable d=srcIcon(pillSrc(index)); if(d!=null){ String s=fit(text(), getWidth())+NEXT; int z=a.p(22), gap=a.p(ICON_GAP); float right=getWidth()-a.p(SettingsController.Row.PAD)-pt.measureText(s); int x=Math.round(right-gap-z), y=(getHeight()-z)/2; fitDrawable(d,x,y,z,z); d.draw(c); } }
-        void fitDrawable(android.graphics.drawable.Drawable d,int x,int y,int w,int h){ int iw=d.getIntrinsicWidth(), ih=d.getIntrinsicHeight(); if(iw<=0||ih<=0){d.setBounds(x,y,x+w,y+h);return;} float scale=Math.min(w/(float)iw,h/(float)ih); int dw=Math.round(iw*scale), dh=Math.round(ih*scale); int l=x+(w-dw)/2,t=y+(h-dh)/2; d.setBounds(l,t,l+dw,t+dh); }
         @Override void open(){ pick(this); }
     }
     /** Set/Change/Remove PIN: Centre runs the PinLock step, which calls pinChanged() once it is done. */
