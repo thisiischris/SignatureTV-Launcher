@@ -22,7 +22,7 @@ class LauncherSettings {
     static final int NAME_MAX=20, FREE_TABS=2;
     /** Home Tab source for the dev-only Live TV row (LiveTv); release builds treat it as "no app chosen". */
     static final String SRC_LIVE="@live";
-    static final float SUB_INDENT=14f, SUB_ALPHA=0.75f;
+    static final String HOME_TABS="Home Tabs", CHOOSE_APP="Choose app";
     static final String PREF_ICON_HIGHLIGHT="app_icon_highlight";
     /** v118 status group: Clock size and Status style (int indexes into CLOCK_SIZES / STATUS_STYLES, 0 = today's pill) and the hourly forecast row. */
     static final String PREF_CLOCK_SIZE="clock_size", PREF_STATUS_STYLE="status_style", PREF_HOURLY_ON="hourly_on";
@@ -86,7 +86,7 @@ class LauncherSettings {
     String pillSrc(int index){ return effectivePillSrc[index]; }
     /** Label of a launchable app (app grid list), or null. */
     String appLabel(String pkg){ for (String[] ap: a.folders.apps(false)) if (ap[0].equals(pkg)) return ap[2]; return null; }
-    String srcLabel(String src){ return src==null?"Choose app":SRC_LIVE.equals(src)?LiveTv.LABEL:appLabel(src); }
+    String srcLabel(String src){ return src==null?CHOOSE_APP:SRC_LIVE.equals(src)?LiveTv.LABEL:appLabel(src); }
     android.graphics.drawable.Drawable srcIcon(String src){
         if (src==null) return null;
         if (SRC_LIVE.equals(src)) return a.getDrawable(R.drawable.ic_live_tv);
@@ -107,14 +107,16 @@ class LauncherSettings {
         a.root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
     }
     void buildPages(){
-        Page general=new Page("General"), appearance=new Page("Appearance"), pills=new Page("Home Tabs"), wallpaper=new Page("Wallpaper"), privacy=new Page(PRIVACY), about=new Page("About");
+        Page general=new Page("General"), appearance=new Page("Appearance"), pills=new Page(HOME_TABS), wallpaper=new Page("Wallpaper"), privacy=new Page(PRIVACY), about=new Page("About");
         general.rows.add(new Flag("Temperature", PREF_TEMP_C, false, "°F", "°C"));
         general.rows.add(new Flag("Clock", PREF_CLOCK_24, false, "12-hour", "24-hour"));
         general.rows.add(new Cycle("Clock size", PREF_CLOCK_SIZE, CLOCK_SIZES));
         general.rows.add(new Cycle("Status style", PREF_STATUS_STYLE, STATUS_STYLES));
         general.rows.add(new Flag("Hourly forecast", PREF_HOURLY_ON, false, null, null));
         appearance.rows.add(new Cycle("Theme", Theme.PREF_THEME, Theme.THEMES)); appearance.rows.add(new AccentCycle()); appearance.rows.add(new Flag("Show weather", PREF_WX, true, null, null)); appearance.rows.add(new Flag("App icon highlight", PREF_ICON_HIGHLIGHT, false, null, null));
-        for(int i=0;i<SegBar.PILL_COUNT;i++){ PillToggle t=new PillToggle(i); pills.rows.add(t); for(Item s:new Item[]{new Name(i),new App(i)}){s.sub=true;t.subs.add(s);pills.rows.add(s);} }
+        // Home Tabs lists one row per tab; each opens its own page, so turning tabs on never lengthens the list.
+        List<Page> tabPages=new ArrayList<>();
+        for(int i=0;i<SegBar.PILL_COUNT;i++){ Page tab=new Page(PILL_DEFAULTS[i]); tab.parent=pills; PillToggle t=new PillToggle(i); t.subs.addAll(Arrays.asList(new App(i),new Name(i))); tab.rows.add(t); tab.rows.addAll(t.subs); tabPages.add(tab); pills.rows.add(new TabRow(tab,i)); }
         wallpaper.rows.add(new MenuFlag("Featured", SettingsController.PREF_HERO)); wallpaper.rows.add(new MenuFlag("Wallpaper", SettingsController.PREF_WALL));
         wallpaper.rows.add(new Link(FEATURED_SOURCES){ @Override String text(){ return featuredSourcesValue(); } @Override void open(){ featuredSources(this); } });
         wallpaper.rows.add(new Link("Wallpaper source"){ @Override String text(){ return a.wallpaper.currentLabel(); } @Override void open(){ wallpaperSources(this); } });
@@ -126,6 +128,7 @@ class LauncherSettings {
         Page top=new Page(null); topPage=top;
         top.rows.add(new UnlockRow());
         for(Page p:new Page[]{general,appearance,pills,wallpaper,privacy,about}){ pages.add(p); top.rows.add(new CategoryRow(p)); }
+        pages.addAll(tabPages);
         Item androidSettings=new Link("Android Settings"){ @Override String text(){return "Open";} @Override void open(){ a.openAndroidSettings(); } };
         top.rows.add(androidSettings);
         backupRow=new Link("Backup"){ @Override String text(){ return a.backup.exportStatus; } @Override void open(){ a.backup.export(); } };
@@ -138,7 +141,7 @@ class LauncherSettings {
         for(Page p:pages){ p.view=scroll(p.content); p.view.setVisibility(View.GONE); pageHost.addView(p.view,new FrameLayout.LayoutParams(-1,-1)); }
         top.view=scroll(top.content); pageHost.addView(top.view,new FrameLayout.LayoutParams(-1,-1));
         currentPage=top; page=top.view; page.setVisibility(View.VISIBLE);
-        for(Page p:pages)for(Item it:p.rows){items.add(it);if(!(it instanceof CategoryRow))addRow(p.content,it,it.sub);}
+        for(Page p:pages)for(Item it:p.rows){items.add(it);if(it instanceof CategoryRow)addTopRow(p.content,it);else addRow(p.content,it);}
         pinRows.add(addNote(privacy.content, PIN_NOTE, -2));
         addNote(about.content, CREDIT, a.p(CREDIT_H));
         for(Item it:top.rows){items.add(it);addTopRow(top.content,it);}
@@ -184,8 +187,9 @@ class LauncherSettings {
     void applyTheme(){ panelBg.setColor(a.theme.panelFill()); panel.shade(); }
     void addTopRow(LinearLayout into,Item r){ LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.p(CATEGORY_H)); if(into.getChildCount()>0)lp.topMargin=a.p(SettingsController.ROW_GAP); into.addView(r,lp); }
     void refreshMenuFlags(){ for(Item it:items) if(it instanceof MenuFlag) it.invalidate(); refreshSummaries(); }
+    /** One settings page; parent is the page Back returns to (null = the top list). */
     class Page {
-        final String title; final List<Item> rows=new ArrayList<>(); final LinearLayout content=new LinearLayout(a); ScrollView view; CategoryRow opener;
+        final String title; final List<Item> rows=new ArrayList<>(); final LinearLayout content=new LinearLayout(a); ScrollView view; CategoryRow opener; Page parent;
         Page(String title){this.title=title;content.setOrientation(LinearLayout.VERTICAL);content.setPadding(a.p(SettingsController.PANEL_PAD),a.p(CONTENT_TOP),a.p(SettingsController.PANEL_PAD),a.p(SettingsController.PANEL_PAD));}
     }
     String summary(Page p){
@@ -195,7 +199,7 @@ class LauncherSettings {
             return join(v);
         }
         if("Appearance".equals(p.title)){ List<String> v=new ArrayList<>(); for(Item it:p.rows)if(it instanceof Cycle)v.add(((Cycle)it).current()); v.add("Weather "+(weatherOn()?"on":"off")); return join(v); }
-        if("Home Tabs".equals(p.title)){ List<String> on=new ArrayList<>(); int off=0,n=a.unlock.on()?SegBar.PILL_COUNT:FREE_TABS; for(int i=0;i<n;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
+        if(HOME_TABS.equals(p.title)){ List<String> on=new ArrayList<>(); int off=0,n=a.unlock.on()?SegBar.PILL_COUNT:FREE_TABS; for(int i=0;i<n;i++)if(pillOn(i))on.add(pillName(i));else off++; if(on.isEmpty())return "All off"; String s=join(on)+" on"; return off==0?s:s+" · "+off+" off"; }
         if("Wallpaper".equals(p.title)) return a.settings.heroOn()?"Featured":a.settings.wallOn()?a.wallpaper.currentLabel():"Off";
         if(PRIVACY.equals(p.title)) return a.unlock.on()?a.folders.apps(true).size()+" hidden · PIN "+(a.pin.isSet()?"on":"off"):"Unlock to manage privacy";
         android.content.pm.PackageInfo info=packageInfo(); return info==null?"Version unavailable":versionLabel(info);
@@ -232,13 +236,14 @@ class LauncherSettings {
     android.content.pm.PackageInfo packageInfo(){ try{ return a.pm.getPackageInfo(a.getPackageName(),0); }catch(Exception e){ return null; } }
     String versionLabel(android.content.pm.PackageInfo info){ return "Version "+info.versionName+" ("+info.versionCode+")"; }
     String join(List<String> values){ StringBuilder b=new StringBuilder(); for(String v:values){if(b.length()>0)b.append(" · ");b.append(v);}return b.toString(); }
-    void refreshSummaries(){ for(Item it:topPage.rows)if(it instanceof CategoryRow)it.invalidate(); }
+    void refreshSummaries(){ for(Item it:items)if(it instanceof CategoryRow)it.invalidate(); }
+    String pageTitle(Page p){ return p==topPage?"Launcher Settings":p.parent==null?p.title:p.parent.title+" · "+p.title; }
     void showPage(Page next, boolean back){
         if(next==currentPage)return;
         Item focus=back?currentPage.opener:next.rows.isEmpty()?null:next.rows.get(0);
         ScrollView old=currentPage.view, incoming=next.view; int dir=back?-1:1;
         old.animate().cancel(); incoming.animate().cancel(); incoming.setVisibility(View.VISIBLE); pageHost.bringChildToFront(incoming); incoming.setTranslationX(dir*a.p(W));
-        currentPage=next; page=incoming; subtitle.setText(next==topPage?"Launcher Settings":next.title);
+        currentPage=next; page=incoming; subtitle.setText(pageTitle(next));
         float dx=-dir*a.p(W);
         old.animate().translationX(dx).setDuration(PAGE_MS).setInterpolator(SLIDE_EASE).withEndAction(()->{if(old!=currentPage.view)old.setVisibility(View.GONE);old.setTranslationX(0);}).start();
         incoming.animate().translationX(0).setDuration(PAGE_MS).setInterpolator(SLIDE_EASE).start();
@@ -254,12 +259,11 @@ class LauncherSettings {
         p.addView(t, new LinearLayout.LayoutParams(-1, a.p(TITLE_H)));
         return p;
     }
-    void addRows(LinearLayout into, List<Item> rows){ for (Item r: rows) addRow(into, r, false); }
-    /** Adds a row under the previous one; sub = a pill's Name/Shows row, indented so it reads as belonging to the toggle above. */
-    void addRow(LinearLayout into, Item r, boolean sub){
+    void addRows(LinearLayout into, List<Item> rows){ for (Item r: rows) addRow(into, r); }
+    /** Adds a row under the previous one. */
+    void addRow(LinearLayout into, Item r){
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1, a.p(SettingsController.ROW_H));
         if (into.getChildCount()>0) lp.topMargin=a.p(SettingsController.ROW_GAP);
-        if (sub){ lp.leftMargin=a.p(SUB_INDENT); r.sub=true; }
         into.addView(r, lp);
     }
     /** Shows each tab's Name/App rows only while its toggle is on, and the PIN rows that apply. */
@@ -388,7 +392,7 @@ class LauncherSettings {
 
     boolean key(KeyEvent e){
         int k=e.getKeyCode();
-        if (k==KeyEvent.KEYCODE_BACK){ if (e.getAction()==KeyEvent.ACTION_UP){ if (sub!=null) closeSub(); else if(currentPage!=topPage)showPage(topPage,true);else close(); } return true; }
+        if (k==KeyEvent.KEYCODE_BACK){ if (e.getAction()==KeyEvent.ACTION_UP){ if (sub!=null) closeSub(); else if(currentPage!=topPage)showPage(currentPage.parent==null?topPage:currentPage.parent,true);else close(); } return true; }
         if (field!=null){ a.superDispatchKey(e); return true; } // rename: keys go to the field only (consumed here so focus never leaves it)
         if (e.getAction()!=KeyEvent.ACTION_DOWN) return true;
         List<Item> rows=sub!=null?subRows:currentPage.rows;
@@ -429,15 +433,28 @@ class LauncherSettings {
             pt.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));pt.setTextSize(a.p(SUMMARY_TEXT));pt.setColor(fo?Color.argb(180,22,22,30):SUMMARY_COLOR);
             String s=summary(); float max=w-left-a.p(CATEGORY_HINT_W); s=android.text.TextUtils.ellipsize(s,pt,max,android.text.TextUtils.TruncateAt.END).toString();
             c.drawText(s,left,titleY+tf.descent+a.p(SUMMARY_GAP)-sf.ascent,pt);
-            pt.setTextSize(a.p(SettingsController.Row.LABEL));pt.setColor(fo?SettingsController.Row.FG_FOCUS:SUMMARY_COLOR);String hint=NEXT.trim();c.drawText(hint,w-a.p(SettingsController.Row.PAD)-pt.measureText(hint),baseline(h),pt);
+            pt.setTextSize(a.p(SettingsController.Row.LABEL));pt.setColor(fo?SettingsController.Row.FG_FOCUS:SUMMARY_COLOR);if(locked()){drawLock(c,w,h,fo);return;}String hint=NEXT.trim();c.drawText(hint,w-a.p(SettingsController.Row.PAD)-pt.measureText(hint),baseline(h),pt);
         }
     }
-    /** Home Tab toggle; its Name/App sub-rows follow it and hide when it is turned off. */
+    /** Home Tabs list row: opens the tab's page; the line under it says what the tab shows (its app, after its name when that differs) or "Off". */
+    class TabRow extends CategoryRow {
+        final int index;
+        TabRow(Page target,int index){ super(target); this.index=index; }
+        @Override boolean locked(){ return tabLocked(index); }
+        @Override String summary(){
+            if(!pillOn(index)) return "Off";
+            String src=pillSrc(index), app=src==null?null:srcLabel(src), name=pillName(index);
+            if(app==null) return CHOOSE_APP;
+            return name.equals(app)||name.equals(PILL_DEFAULTS[index])?app:name+" · "+app;
+        }
+    }
+    boolean tabLocked(int index){ return !a.unlock.on()&&index>=FREE_TABS; }
+    /** Switch at the top of a tab's page; the App/Name rows under it hide while it is off. */
     class PillToggle extends Flag {
         final int index;
         final List<Item> subs=new ArrayList<>();
-        PillToggle(int index){ super("Tab "+(index+1), pillKey(index,"on"), index==0, null, null); this.index=index; }
-        @Override boolean locked(){ return !a.unlock.on()&&index>=FREE_TABS; }
+        PillToggle(int index){ super("Show tab", pillKey(index,"on"), index==0, null, null); this.index=index; }
+        @Override boolean locked(){ return tabLocked(index); }
         @Override void act(int k){ super.act(k); syncSubs(); }
     }
     class MenuFlag extends Item {

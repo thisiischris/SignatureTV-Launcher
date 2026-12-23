@@ -46,8 +46,6 @@ class SettingsController {
         Row(MainActivity a, String label){ super(a); this.a=a; this.label=label; setFocusable(true); setClickable(true); pt.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); }
         abstract void value(Canvas c, float w, float h, boolean fo);
         @Override protected void onFocusChanged(boolean f, int d, Rect r){ super.onFocusChanged(f,d,r); invalidate(); }
-        /** v107: sub-rows (a pill's Name/Shows) are drawn slightly dimmer. */
-        boolean sub;
         boolean locked(){ return false; }
         android.graphics.drawable.Drawable leading;
         void drawLeading(Canvas c,float x,float y,float box){
@@ -58,14 +56,12 @@ class SettingsController {
         }
         @Override protected void onDraw(Canvas c){
             float w=getWidth(), h=getHeight(); boolean fo=isFocused();
-            int alpha=c.saveLayerAlpha(0, 0, w, h, sub && !fo?Math.round(255*LauncherSettings.SUB_ALPHA):255);
             if (fo) drawFocus(c, w, h);
             pt.setColor(fo?FG_FOCUS:Color.WHITE); pt.setTextSize(a.p(LABEL));
             float left=a.p(PAD);
             if (leading!=null){ int d=a.p(26); drawLeading(c,left,(h-d)/2f,d); left+=a.p(34); }
             c.drawText(label, left, baseline(h), pt);
             if(locked()) drawLock(c,w,h,fo); else value(c, w, h, fo);
-            c.restoreToCount(alpha);
         }
         /** Focused row pill: white, or lightly tinted by the accent (Theme.rowFocus). */
         void drawFocus(Canvas c, float w, float h){ pt.setColor(a.theme.rowFocus()); c.drawRoundRect(0,0,w,h,h/2,h/2,pt); }
